@@ -1,0 +1,20 @@
+[package]
+name = "eq21-regtest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+bitcoin = "0.32"
+bip322 = "=0.0.13"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+snapshot-supply = { path = "../model" }
+
+eq21-ironwood = { path = "../ironwood" }
+eq21-miner = { path = "../miner" }
+
+[dev-dependencies]
+wcash-zcash-aux = { path = "../../wcash-zcash-aux", default-features = false }

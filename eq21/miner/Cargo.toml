@@ -1,0 +1,15 @@
+[package]
+name = "eq21-miner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+blake2b_simd = "1"
+equihash = { version = "=0.3.1", features = ["solver"] }
+sha2 = "0.10"
+wcash-zcash-aux = { path = "../../wcash-zcash-aux", default-features = false }
+
+[dev-dependencies]
+hex = "0.4"

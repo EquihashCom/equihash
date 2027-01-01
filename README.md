@@ -1,152 +1,42 @@
-# Wcash
+# Equihash (EQ21)
 
-Wolf is the Rust node and protocol workspace for **Wcash (WEC)**, an independent
-Zcash-derived chain using Zcash Equihash `(200, 9)` auxiliary proof of work
-(AuxPoW). Wcash has its own genesis, transactions, difficulty and monetary policy.
-It is not ZEC, and mining at an unchanged Zcash pool does not automatically
-provide Wcash support.
+An experimental Rust node for claiming a Bitcoin regtest output into Ironwood, spending the note to a transparent output and synchronizing the blocks over loopback. A local CPU miner solves Equihash (200,9). Each verifier checks the work through [Wolf’s header library](wcash-zcash-aux).
 
-This repository is a fork of [Zebra](https://github.com/ZcashFoundation/zebra).
-Many crate names and the executable, `zebrad`, retain their upstream names.
-**Build with `wcash-consensus` to select the Wcash node profile.** The default
-Zcash build and a Wcash build are not interchangeable.
+**Regtest only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Run only the separate `eq21d` program for this experiment.
 
-> **Implementation and release status:** Mainnet, Testnet and local Regtest
-> profiles are implemented in this source tree. Mainnet has a frozen genesis and
-> its own emission implementation; it is not disabled. A source checkout, an
-> inherited Zebra version number or a successful local test does not establish
-> that a deployed service or wallet release is audited or ready for unrestricted
-> use. Verify the source, build profile and network of every artifact.
-> Testnet and Regtest coins are valueless `TWC`.
->
-> The legacy unversioned `CHANGELOG.md` section is a historical pre-Mainnet
-> snapshot, not the current protocol definition. Use the
-> [protocol direction](docs/wcash-direction.md), [consensus reference](docs/wcash-consensus.md),
-> source and release fragments for current behavior. This revision also keeps
-> inherited Zebra publication and deployment workflows disabled in `w-cash/wolf`
-> until a Wcash-specific artifact pipeline is implemented and reviewed.
+## Verify the saved blocks
 
-## Start here
-
-| I want to… | Read |
-| --- | --- |
-| Understand Wcash and find ecosystem services | [w.cash](https://w.cash/) and the [documentation index](docs/README.md) |
-| Understand the protocol's intended direction | [Protocol direction](docs/wcash-direction.md) |
-| Check official release and deployment evidence | [Release and deployment status](docs/wcash-release-status.md) |
-| Build and run a node | [Node operator guide](docs/wcash-node.md) |
-| Deploy the public wallet transport | [Wallet-service TLS guide](deploy/wcash-wallet-service/README.md) |
-| Check network identity, supply and privacy rules | [Consensus reference](docs/wcash-consensus.md) |
-| Query a node from software or an AI agent | [Agent and integration guide](docs/wcash-agents.md) |
-| Contribute changes with a coding agent | [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md) |
-| Integrate merged mining | [Mining contract](docs/wcash-merged-mining.md) and [pool compatibility](docs/wcash-pool-compatibility.md) |
-| Exercise a disposable local network | [Local Regtest guide](docs/wcash-local.md) |
-| Use the included experimental wallet | [Wallet guide](wcash-wallet/README.md) and [payout boundary](docs/wcash-wallet-payout.md) |
-| Report a suspected vulnerability privately | [Security policy](SECURITY.md) |
-
-For a consumer wallet, start at [wcashwallet.com](https://wcashwallet.com/) and
-check the platform's actual release and signing status. This workspace's
-`wcash-wallet` is an experimental operator/developer tool, not the desktop or
-mobile application's installation package.
-
-## Mainnet at a glance
-
-This table describes implemented **Mainnet** rules. Testnet and Regtest have
-different identities and subsidy schedules; see the
-[network reference](docs/wcash-consensus.md).
-
-| Property | Mainnet rule |
-| --- | --- |
-| Ticker and precision | `WEC`; 1 WEC = 100,000,000 integer atomic units (zatoshi) |
-| Target block spacing | 75 seconds; observed intervals vary |
-| Proof of work | Zcash Equihash `(200, 9)` with AuxPoW v2 |
-| Genesis | `5bae12c8662a577b04ce1591af1a137c128f0cb51018a5f1622d861d1bb6fc48` |
-| Transaction domain | Wcash V6, Mainnet branch ID `0xd9c6a7ee` |
-| Emission | 40,000-block linear slow start, then Monero-style integer smooth decay with a permanent 0.375-WEC tail |
-| Halvings and maximum supply | No Mainnet halvings and no fixed economic supply cap |
-| Protocol allocation | 30% of subsidy at blocks 33000–621454 to the fixed transparent foundation recipient; all fees go to miners; expires at 621455 |
-| Active value pools | Transparent and Ironwood; Sprout, Sapling and legacy Orchard components are rejected |
-| Coinbase maturity | 100 blocks; transparent coinbase outputs must first be shielded |
-
-The exact recurrence is in
-[`wcash_mainnet.rs`](zebra-chain/src/parameters/network/subsidy/wcash_mainnet.rs).
-Its curve scale is not a supply cap, and its post-ramp counter excludes
-slow-start issuance. Do not substitute a floating-point approximation or a
-testing network's halving schedule.
-
-The same mining work is checked against each chain's own target. A valid Wcash
-block need not also be a Zcash block. Merged mining does not imply that all
-Zcash hashrate participates in Wcash.
-
-## Build the node
-
-Use the pinned [Rust toolchain](rust-toolchain.toml), committed lockfile and
-native prerequisites in the [node guide](docs/wcash-node.md). At the repository
-root:
+From a clone with Rustup, a C compiler and Python 3 on macOS or Linux, run the following commands. The first build downloads locked Rust dependencies.
 
 ```sh
-cargo build --locked --release -p zebrad --bin zebrad \
-  --features wcash-consensus
+cd eq21
+cargo test --locked --release --bin eq21d replay_public_payment -- --nocapture
 ```
 
-The executable is `target/release/zebrad`. Keep Wcash and default Zcash builds
-in separate target directories when building both profiles. Do not infer the
-consensus profile from the executable name alone.
+The [first block](eq21/lab/fixtures/blocks/1.json) contains the signed P2WPKH claim and shielded deposit. The [second](eq21/lab/fixtures/blocks/2.json) spends the note. The test revalidates both from [Bitcoin Core’s regtest snapshot](eq21/lab/fixtures/snapshot.json) using only public data.
 
-For isolated synthetic-parent Regtest mining, the separate
-[`wcash-local.toml`](wcash-local.toml) fixture also requires `internal-miner`:
+| After block | Unclaimed EQ21 | In Ironwood | Transparent payout | Miner rewards including fees |
+|---|---:|---:|---:|---:|
+| 0 | 100 | 0 | 0 | 0 |
+| 1 | 50 | 49.99990000 | 0 | 2.08343333 |
+| 2 | 50 | 0 | 49.99980000 | 4.16686666 |
+| 24 | 50 | 0 | 49.99980000 | 50.00020000 |
+
+The two fees transfer 0.0002 EQ21 to the miner. Block 24 completes one Bitcoin subsidy interval of 50 coins in this early test era. The proposed supply limit is 21 million EQ21, including the snapshot reserve. The [schedule](eq21/docs/supply.md) follows the remaining Bitcoin subsidy after the chosen snapshot height. No mainnet height has been selected.
+
+## Mine and synchronize
+
+Run these from `eq21/`. The full local suite generates new proofs and uses disposable data directories.
 
 ```sh
-cargo build --locked --release -p zebrad --bin zebrad \
-  --features wcash-consensus,internal-miner
-./target/release/zebrad -c wcash-local.toml start
+cargo fetch --locked
+./tools/verify.sh --epoch --live
 ```
 
-That fixture uses loopback listeners, ephemeral state, a public test payout
-address and disabled RPC cookie authentication for local testing. It is not a
-Mainnet configuration. Never reuse its test addresses, authentication bypass or
-ephemeral-state settings for funds or a public service.
+The 25-second interval follows [Zcash’s target spacing](https://zips.z.cash/zip-0218). This experiment uses a fixed test clock, optional timed publication and synthetic Zcash parent jobs. There is no difficulty retarget, live Zcash submission or public pool. The node supports one deposit, one withdrawal and up to 24 blocks. It can disconnect blocks explicitly and rejects a conflicting peer history. Automatic fork choice and wallet recovery remain open.
 
-## Repository boundaries
+[Run log](eq21/docs/verification.txt) · [Commands and test coverage](eq21/docs/testing.md) · [Engineering plan](eq21/README.md) · [Mining](eq21/docs/mining.md) · [Claim rules](eq21/docs/claims.md)
 
-| Component | Purpose |
-| --- | --- |
-| `zebrad` and `zebra-*` crates | Node runtime, chain validation, networking, state and RPC |
-| `wcash-genesis` | Frozen network identities and external-chain anchors |
-| `wcash-zcash-aux` | AuxPoW serialization, commitments and vectors |
-| `wcash-merge-miner` | Template validation, mining coordination and durable backend tooling |
-| `wcash-wallet` | Experimental local wallet, inspection and controlled payout tooling |
+## Source
 
-The public [explorer](https://wcashexplorer.com/),
-[wallet applications](https://wcashwallet.com/) and
-[pool service](https://pool.zecwec.com/) are separate deployments. Their REST
-routes, account features, payout policies and availability are not the node's
-JSON-RPC contract. A working service URL does not identify its deployed commit.
-
-The [website specification](https://w.cash/whitepaper) is an additional reading
-aid. For reproducible integrations, record the Wolf commit, build features,
-genesis and transaction branch, and check implementation and tests. The
-[protocol direction](docs/wcash-direction.md) records the intended design; the
-[documentation index](docs/README.md) maps each topic to its repository source.
-
-## Review and security
-
-Mainnet implementation does not substitute for release review. Consensus,
-wallet recovery, key handling, public endpoints, pool accounting and reorg-safe
-settlement need their own validation and responsible operators. Local Regtest
-results establish only the behavior actually exercised by that run.
-
-Keep node RPC, mining capabilities, cookie files and spending material private.
-Do not publish suspected security flaws in a documentation PR; use
-[SECURITY.md](SECURITY.md). Non-sensitive improvements follow
-[CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Upstream attribution and license
-
-Wcash retains Zebra's upstream history and copyright notices. It is not an
-official Zcash Foundation release or endorsement. Inherited Zcash documentation
-is useful for shared internals, but its network parameters and release artifacts
-are not Wcash instructions.
-
-This repository retains Zebra's MIT and Apache License 2.0 terms. Some inherited
-crates are MIT-only. See [LICENSE-MIT](LICENSE-MIT),
-[LICENSE-APACHE](LICENSE-APACHE), and individual crate manifests.
+This repository is a fork of [w-cash/wolf](https://github.com/w-cash/wolf/tree/ab94883a3d72ee4c0c899d5bbd5c2db11152a04f), derived from [Zebra](https://github.com/ZcashFoundation/zebra). The EQ21 code and its own Cargo workspace live in [eq21/](eq21). The [original Wolf README](README-WOLF.md) documents the inherited software only.

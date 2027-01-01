@@ -1,0 +1,82 @@
+Equihash EQ21   |   Local test evidence   |   1 January 2027 UTC
+Rust 1.93.1, macOS arm64, Python 3.11.6, Bitcoin Core 32.1
+Wolf baseline ab94883a3d72ee4c0c899d5bbd5c2db11152a04f
+
+Fresh Bitcoin Core and Wolf source checks, selected output
+The same stored fixture was used for the clean build below.
+PASS child ab94883a3d72ee4c0c899d5bbd5c2db11152a04f  checked existing regular files at .local/wolf-child (links skipped)
+PASS parent 7ac35e459b8e47e992ec6fe4638cb59fa2433ec3  checked existing regular files at .local/wolf-parent (links skipped)
+PASS 18 child and 7 parent files match pinned content
+PASS shared helpers and both synthetic NU8 V6 commitment fixtures
+Source checks only. The Rust tests exercise proof of work separately.
+{"bitcoin_core": "32.1", "confirmed_hash": "19bed8e76fd6611795462c97687c1d70ba7df308ebfaeb41c304e3ce4e7b00fb", "confirmed_height": 202, "converter_sha256": "532bb3ce8c84d1448b930b7f9195e97ce604da713c5d5e58c00ceff27490e9b9", "core_count": 2, "core_total_sats": 10000000000, "depth": 100, "muhash": "faed51b81d809ddfd73e71aaf84705a733d621f9ba1426160f18721a71eb0d01", "network": "regtest", "recaptured_identically": true, "snapshot_hash": "7928cd339c2f4c63dcac0c106b1a68e43ebe4335d668713fd520eabef8ae00d2", "snapshot_height": 102, "txoutset_hash": "06a03f02eba90fa1db9231096d4403a7772f16badfdad2fcde6b2b64290e58e1"}
+PASS fresh Bitcoin Core capture matches both pinned fixtures
+
+Saved two-block example, separate paced run
+PASS measured publication interval 25.003 seconds
+PASS loopback sync, restart, repeat sync, rollback and resync to tip b4dee9bd56fa96592d0eb8ba83793d044222c4d390106ac4b1abf5437250fdf5
+PASS block timestamps 1700000059 and 1700000084 differ by 25 seconds
+PASS shielded 4999990000 sat, withdrew 4999980000 sat, 1 claim and 4 nullifiers
+PASS replica rejected altered work and a changed 24-second timestamp on disk
+
+Public example file SHA-256 digests
+97831bf883a7b705cfc81410de401f40047fae55665b908520e68dde3a807cbb  lab/fixtures/snapshot.json
+4dc90a0a57d58f41e62919a3e557a185f76c0f1f75d28abc03cd2d371d1db2be  lab/fixtures/audit.json
+f02d12b4d2cdc024fbfbbd606eed60e23fa26fd87277c7dd403570878f4fa962  lab/fixtures/blocks/1.json
+5ae29d9f9217fe37a244cc89c61b91db08fd295e4592f338dec2dffa728e36d4  lab/fixtures/blocks/2.json
+
+Clean checkout from eq21/
+./tools/verify.sh --epoch --live
+23 Rust tests passed, 0 failed. Selected output follows.
+
+test tests::proves_recovers_and_spends_then_rejects_changed_payments ... ok
+test tests::rejects_invalid_values_and_scripts_before_proving ... ok
+test wire::tests::independently_checks_public_bundles ... ok
+test wire::tests::rejects_wrong_sizes_without_proving ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.34s
+test tests::binds_candidate_to_authorization_root ... ok
+test tests::fixed_lab_targets_are_distinct ... ok
+test tests::matches_wolf_nu8_v6_digests ... ok
+test tests::solve_and_reject_mismatched_work ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+test tests::change_network_fee_effect_proof_or_expiry ... ok
+test tests::each_outpoint_requires_its_own_authorization ... ok
+test tests::reject_untrusted_snapshot ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test chain::tests::replay_public_payment ... Revalidated public blocks 1 and 2, tip b4dee9bd56fa96592d0eb8ba83793d044222c4d390106ac4b1abf5437250fdf5
+ok
+test chain::tests::valid_work_does_not_authorize_invalid_payments ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.58s
+test core_claim_mine_shield_spend_unshield_and_replay ... Bitcoin Core regtest H=102 | two outputs | 10000000000 sats reserved
+Block 1 | signed claim | 4999990000 units in Ironwood | 1710 bytes of lab work
+Block 2 | 4999980000 units to transparent P2PKH | 1710 bytes of lab work
+Replayed two blocks | 5000000000 units reserved | two rewards incl. fees | budget conserved
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.07s
+test nu8_v6_child_only_winner ... ok
+test nu8_v6_dual_winner ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test tests::boundaries_on_both_sides_of_each_halving ... ok
+test tests::core_limit_and_subsidy_boundaries ... ok
+test tests::cumulative_rounding_matches_remainder_carry_in_every_era ... ok
+test tests::every_child_block_matches_remaining_budget ... ok
+test tests::example_height_is_inclusive ... ok
+test tests::no_lost_remainder_or_tail ... ok
+test tests::reserve_is_capped_and_excludes_genesis ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+PASS loopback sync, restart, repeat sync, rollback and resync to tip 40cabecdc4adecb12e90ee8c718031dc0446a3fbbec823901050d63bf900851d
+PASS block timestamps 1700000059 and 1700000084 differ by 25 seconds
+PASS shielded 4999990000 sat, withdrew 4999980000 sat, 1 claim and 4 nullifiers
+PASS replica rejected altered work and a changed 24-second timestamp on disk
+PASS 24 timestamp steps of 25 seconds, 5000000000 subsidy + 20000 fees
+PASS 24-block loopback sync and offline restart at tip 9ac3ea95e7d87c763d7b0a8bb7daec61b308dcc1095d21a29da7884ab1c1f3cf
+PASS divergent one-block branch unchanged after rejected sync
+PASS live loopback relay, producer interval 25.000 seconds, replica file arrivals 24.236 seconds apart
+PASS block timestamps 1700000059 and 1700000084 differ by 25 seconds
+PASS paid 4999980000 sat, miner rewards 416686666 sat, 1 claim and 4 nullifiers
+PASS both nodes independently replayed the same tip 7d6f846a3aac583914935ea7f14f3d361cc296a3a362c4fae6ddcf47ec39b1df
+
+Each newly generated payment uses disposable keys and new proofs.
+The fresh chain tips differ from the saved example. The replica and
+producer must match within each run. Publication is paced in the live
+test. This does not measure public difficulty or Zcash acceptance.

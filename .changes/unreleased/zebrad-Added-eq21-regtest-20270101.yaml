@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Add a separate EQ21 regtest workspace and eq21d executable for local Bitcoin snapshot claims, Ironwood payments, Equihash mining and peer verification. The zebrad networks are unchanged."
+time: 2027-01-01T18:53:00Z

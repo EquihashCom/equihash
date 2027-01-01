@@ -1,0 +1,30 @@
+{
+  "block_hash": "7928cd339c2f4c63dcac0c106b1a68e43ebe4335d668713fd520eabef8ae00d2",
+  "confirmed_hash": "19bed8e76fd6611795462c97687c1d70ba7df308ebfaeb41c304e3ce4e7b00fb",
+  "confirmed_height": 202,
+  "confirmed_mtp": 1700000034,
+  "count": 2,
+  "height": 102,
+  "network": "regtest",
+  "total_sats": 10000000000,
+  "utxos": [
+    {
+      "coinbase": true,
+      "height": 1,
+      "prev_mtp": 1296688602,
+      "scriptpubkey": "0014751e76e8199196d454941c45d1b3a323f1433bd6",
+      "txid": "0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be",
+      "value": 5000000000,
+      "vout": 0
+    },
+    {
+      "coinbase": true,
+      "height": 102,
+      "prev_mtp": 1700000017,
+      "scriptpubkey": "0014751e76e8199196d454941c45d1b3a323f1433bd6",
+      "txid": "d9fbac557a0b9373eb3100d808d32adb815ab0a61031e85d3530c50643db95a7",
+      "value": 5000000000,
+      "vout": 0
+    }
+  ]
+}

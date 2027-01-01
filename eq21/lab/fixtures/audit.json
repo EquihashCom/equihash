@@ -1,0 +1,15 @@
+{
+  "bitcoin_core": "32.1",
+  "confirmed_hash": "19bed8e76fd6611795462c97687c1d70ba7df308ebfaeb41c304e3ce4e7b00fb",
+  "confirmed_height": 202,
+  "converter_sha256": "532bb3ce8c84d1448b930b7f9195e97ce604da713c5d5e58c00ceff27490e9b9",
+  "core_count": 2,
+  "core_total_sats": 10000000000,
+  "depth": 100,
+  "muhash": "faed51b81d809ddfd73e71aaf84705a733d621f9ba1426160f18721a71eb0d01",
+  "network": "regtest",
+  "recaptured_identically": true,
+  "snapshot_hash": "7928cd339c2f4c63dcac0c106b1a68e43ebe4335d668713fd520eabef8ae00d2",
+  "snapshot_height": 102,
+  "txoutset_hash": "06a03f02eba90fa1db9231096d4403a7772f16badfdad2fcde6b2b64290e58e1"
+}
