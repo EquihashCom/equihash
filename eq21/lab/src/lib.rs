@@ -140,6 +140,14 @@ impl Registry {
         })
     }
 
+    /// Domain-separate the full-parent trial from recorded synthetic work.
+    pub fn with_zcash_parent(mut self) -> Self {
+        let mut data = b"EQ21/NU8-local-parent/v1\0".to_vec();
+        data.extend(self.domain);
+        self.domain = digest(&data);
+        self
+    }
+
     pub fn genesis(&self) -> Id {
         self.domain
     }

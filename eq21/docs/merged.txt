@@ -1,0 +1,45 @@
+EQ21 local NU8 test, 1 January 2027 UTC
+macOS arm64. EQ21 rustc 1.93.1 release. Zebra dev builds rustc 1.97.1, --no-default-features.
+Zcash validator and relay peer from Zebra ffb797028f9559fe330ee87f40d23068174cd834
+Zcash template provider from Wolf 7ac35e459b8e47e992ec6fe4638cb59fa2433ec3
+Sources from git archive. The template build metadata can include the outer checkout's Git ID.
+SHA-256 checksums identify the files used locally. Rebuilding need not yield identical executables.
+
+3f7b1a417cdb4e9faf42d6189f61e5047705e197eb2f7f2e794cdc0eaeb37b67  lab/fixtures/merged/1.json
+96c9ea9cce7c0129649456471eec80031d7c5c05efcd3c093b371767ab381846  lab/fixtures/merged/2.json
+66330addf503c3cb1e72b68f6c2277442fdf336bae103cbbd61f0533986fd83e  .local/bin/stock-zebrad
+2169da242d47915fc907d742f56976fbed95a7c53b93ea4839373d65317d9d52  .local/bin/template-zebrad
+
+Capture, with stock rejection checks
+RAYON_NUM_THREADS=4 python3 -IB -u tools/merged.py --bin target/release/eq21d --stock .local/bin/stock-zebrad --template .local/bin/template-zebrad --save lab/fixtures/merged
+PASS three isolated Zebra nodes initialized, proof of work enabled
+PASS NU8 V6 template received from peer-synced parent
+PASS H1 malformed solution below both targets rejected by stock Zebra
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 2b6b90895a2ad50d00b5929785d62b6f300b514e1e09a06da5294bb0b6461f5b
+PASS H2 malformed solution below both targets rejected by stock Zebra
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 15728f7d3eba6338a56a43773d45d2fa94f530e1005d5ca95403fdb017560b8b
+PASS EQ21 claim, shield, withdrawal, replay, publication interval 25.018s
+{"claims": 1, "height": 2, "nullifiers": 4, "parent_tip": "15728f7d3eba6338a56a43773d45d2fa94f530e1005d5ca95403fdb017560b8b", "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "0a4f2e7c9d521f8344cb3920218923228922e89357d9536ea8f216f83e7a376e", "transparent": 4999980000}
+
+Saved pair on fresh state, with the same mutation submitted to both validators
+RAYON_NUM_THREADS=4 python3 -IB -u tools/merged.py --bin target/release/eq21d --stock .local/bin/stock-zebrad --replay lab/fixtures/merged
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H1 replayed EQ21 block 35c630c00fd4c94de903b615232532f1e67e28553beba0bc7073436013a55323
+PASS H1 stock Zebra accepted, all readbacks byte-identical, nBits 206b851d, parent 2b6b90895a2ad50d00b5929785d62b6f300b514e1e09a06da5294bb0b6461f5b
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H2 replayed EQ21 block 0a4f2e7c9d521f8344cb3920218923228922e89357d9536ea8f216f83e7a376e
+PASS H2 stock Zebra accepted, all readbacks byte-identical, nBits 207fffff, parent 15728f7d3eba6338a56a43773d45d2fa94f530e1005d5ca95403fdb017560b8b
+PASS synthetic profile rejected merged data directory
+
+Fresh mining with new keys and identical rejection checks on both chains
+RAYON_NUM_THREADS=4 python3 -IB -u tools/merged.py --bin target/release/eq21d --stock .local/bin/stock-zebrad --template .local/bin/template-zebrad
+PASS three isolated Zebra nodes initialized, proof of work enabled
+PASS NU8 V6 template received from peer-synced parent
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H1 replayed EQ21 block b3bdfad7174424cd3ab13844250f62f4b66fa8e024ab72ff59e24969c32770dc
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 183192ce3fb173e25cfb3eb6485cfed88181c7205f71694a0616a8ba1fe344d1
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H2 replayed EQ21 block 322dd9ce2d3fda3df44aa0519fd586f6a7e28ae8105a28beb4add78212ff2bb3
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 17ec456ddfcd19690ed66a1e827d30cc2dc2678619d80134ee0791f5b01ed369
+PASS EQ21 claim, shield, withdrawal, replay, publication interval 25.015s
+{"claims": 1, "height": 2, "nullifiers": 4, "parent_tip": "17ec456ddfcd19690ed66a1e827d30cc2dc2678619d80134ee0791f5b01ed369", "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "322dd9ce2d3fda3df44aa0519fd586f6a7e28ae8105a28beb4add78212ff2bb3", "transparent": 4999980000}

@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Test two EQ21 claim and withdrawal blocks against independent local Zebra nodes with proof of work enabled. Include replayable parent blocks. Inherited network rules are unchanged."
+time: 2027-01-01T19:35:00Z

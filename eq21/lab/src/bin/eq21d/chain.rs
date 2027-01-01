@@ -86,6 +86,8 @@ pub fn payment(reg: &Registry) -> Result<[Action; 2]> {
 pub struct State {
     pub height: u32,
     pub tip: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_tip: Option<String>,
     timestamp: u32,
     reserve: u64,
     shielded: u64,
@@ -102,10 +104,20 @@ pub struct State {
 }
 
 impl State {
+    #[cfg(test)]
     pub fn genesis(reg: &Registry) -> Self {
+        Self::start(reg, false)
+    }
+
+    pub fn start(reg: &Registry, merged: bool) -> Self {
         Self {
             height: 0,
             tip: hex::encode(reg.genesis()),
+            parent_tip: merged.then(|| {
+                let mut h = super::parent::genesis();
+                h.reverse();
+                hex::encode(h)
+            }),
             timestamp: reg.genesis_time(),
             reserve: reg.reserve(),
             shielded: 0,
@@ -127,7 +139,28 @@ impl State {
         ))
     }
 
+    fn parent_hash(&self) -> Result<Option<Id>> {
+        self.parent_tip
+            .as_ref()
+            .map(|tip| {
+                let mut raw = [0; 32];
+                hex::decode_to_slice(tip, &mut raw)?;
+                raw.reverse();
+                Ok(raw)
+            })
+            .transpose()
+    }
+
     pub fn solve(&self, reg: &Registry, action: Action) -> Result<Block> {
+        self.solve_with_job(reg, action, None)
+    }
+
+    pub fn solve_with_job(
+        &self,
+        reg: &Registry,
+        action: Action,
+        job: Option<&std::path::Path>,
+    ) -> Result<Block> {
         ensure(self.height < MAX_HEIGHT, "end of test interval")?;
         let height = self.height + 1;
         let fee = match &action {
@@ -144,7 +177,12 @@ impl State {
             miner: hex::encode(test_destination(3).as_bytes()),
             work: String::new(),
         };
-        block.work = hex::encode(mine_at(block.id(reg.genesis())?, block.timestamp)?);
+        let candidate = block.id(reg.genesis())?;
+        block.work = hex::encode(match (self.parent_hash()?, job) {
+            (Some(prev), Some(path)) => super::parent::mine(path, candidate, height, prev)?,
+            (None, None) => mine_at(candidate, block.timestamp)?,
+            _ => return Err("wrong work profile".into()),
+        });
         Ok(block)
     }
 
@@ -166,9 +204,15 @@ impl State {
             "invalid reward script",
         )?;
         let id = b.id(reg.genesis())?;
-        verify_at(id, b.timestamp, &bytes(&b.work)?)?;
-
         let mut next = self.clone();
+        let work = bytes(&b.work)?;
+        if let Some(previous) = self.parent_hash()? {
+            let mut hash = eq21_miner::merged::verify(&work, id, b.height, previous)?;
+            hash.reverse();
+            next.parent_tip = Some(hex::encode(hash));
+        } else {
+            verify_at(id, b.timestamp, &work)?;
+        }
         let (fee, nfs) = match &b.action {
             Action::Shield {
                 claim,
@@ -316,6 +360,74 @@ mod tests {
         );
         assert!(paid.deposit().is_err());
         println!("Validated A's deposit and B's withdrawal at {}", paid.tip);
+        Ok(())
+    }
+
+    #[test]
+    fn replay_merged_payment_and_reject_changed_work() -> Result<()> {
+        let reg = Registry::load(FIXTURE)?.with_zcash_parent();
+        let start = State::start(&reg, true);
+        let first: Block =
+            serde_json::from_slice(include_bytes!("../../../fixtures/merged/1.json"))?;
+        let mut second: Block =
+            serde_json::from_slice(include_bytes!("../../../fixtures/merged/2.json"))?;
+        let received = start.validate(&reg, &first)?;
+        assert_eq!(
+            received.parent_tip.as_deref(),
+            Some("2b6b90895a2ad50d00b5929785d62b6f300b514e1e09a06da5294bb0b6461f5b")
+        );
+        assert_eq!(received.deposit()?.0, 4_999_990_000);
+        let paid = received.validate(&reg, &second)?;
+        assert_eq!(
+            paid.parent_tip.as_deref(),
+            Some("15728f7d3eba6338a56a43773d45d2fa94f530e1005d5ca95403fdb017560b8b")
+        );
+        assert_eq!(
+            paid.tip,
+            "0a4f2e7c9d521f8344cb3920218923228922e89357d9536ea8f216f83e7a376e"
+        );
+        assert_eq!(
+            (paid.claims, paid.nullifiers, paid.transparent),
+            (1, 4, 4_999_980_000)
+        );
+        assert_eq!(paid.timestamp - received.timestamp, 25);
+
+        let original = bytes(&second.work)?;
+        // Envelope, history, link, nonce, solution, transaction count, leaf and payout.
+        for offset in [
+            0,
+            8,
+            40 + 4,
+            40 + 108,
+            40 + 143,
+            40 + 1487,
+            40 + 1488 + 80,
+            40 + 1488 + 125,
+        ] {
+            let mut changed = original.clone();
+            changed[offset] ^= 1;
+            second.work = hex::encode(changed);
+            assert!(
+                received.validate(&reg, &second).is_err(),
+                "accepted mutation at {offset}"
+            );
+        }
+        second.work = hex::encode(&original[1..]);
+        assert!(received.validate(&reg, &second).is_err());
+        let mut foreign = first;
+        foreign.work = example(1).work;
+        assert!(start.validate(&reg, &foreign).is_err());
+        let mut altered = second;
+        altered.work = hex::encode(original);
+        altered.reward += 1;
+        assert_eq!(
+            received
+                .validate(&reg, &altered)
+                .err()
+                .ok_or("accepted changed child")?
+                .to_string(),
+            "different child commitment"
+        );
         Ok(())
     }
 

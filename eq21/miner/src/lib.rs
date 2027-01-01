@@ -1,9 +1,11 @@
-//! Isolated synthetic block demonstration. No RPC, payout, or network state.
+//! Isolated EQ21 proof-of-work library. No RPC or wallet access.
 //!
 //! The caller must validate the claim and commit the child reward in "candidate".
-//! This lab only verifies the exact synthetic template and its proof of work.
+//! The legacy fixture and the separate merged profile use distinct work formats.
 //! It does not validate live Zcash proposals, rewards, chain state or EQ21 consensus.
 #![forbid(unsafe_code)]
+
+pub mod merged;
 
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
@@ -63,6 +65,7 @@ fn suffix(candidate: [u8; 32]) -> [u8; MINER_DATA_COMMITMENT_BYTES] {
 struct Template {
     coinbase: Vec<u8>,
     input: [u8; 108],
+    history: [u8; 32],
 }
 
 impl Template {
@@ -82,9 +85,29 @@ impl Template {
     // ZIP 229 and ZIP 244 for this exact transparent-only layout. The test
     // below independently checks both digests against a pinned Wolf fixture.
     fn from_parts(script: &[u8], output: &[u8], timestamp: u32) -> Self {
+        Self::v6(
+            script,
+            output,
+            timestamp,
+            [0x55; 32],
+            HISTORY,
+            PARENT_BITS,
+            3_685_000,
+        )
+    }
+
+    fn v6(
+        script: &[u8],
+        output: &[u8],
+        timestamp: u32,
+        previous: [u8; 32],
+        history: [u8; 32],
+        bits: u32,
+        height: u32,
+    ) -> Self {
         let mut tx = Vec::new();
         let branch = 0x42e1_3092u32.to_le_bytes();
-        for field in [0x8000_0006u32, 0xd884_b698, 0x42e1_3092, 0, 3_685_000] {
+        for field in [0x8000_0006u32, 0xd884_b698, 0x42e1_3092, 0, height] {
             tx.extend_from_slice(&field.to_le_bytes());
         }
         let headers = digest(b"ZTxIdHeadersHash", &tx);
@@ -93,7 +116,7 @@ impl Template {
         prevout[32..].fill(0xff);
         tx.extend_from_slice(&prevout);
         let start = tx.len();
-        tx.push(script.len() as u8);
+        tx.push(u8::try_from(script.len()).expect("coinbase script bounded by 100 bytes"));
         tx.extend_from_slice(script);
         let scripts = digest(b"ZTxAuthTransHash", &tx[start..]);
         let sequence = [0xff; 4];
@@ -135,14 +158,15 @@ impl Template {
         // Exactly one transaction means both Merkle roots equal their leaves.
         let mut input = [0; 108];
         input[..4].copy_from_slice(&4u32.to_le_bytes());
-        input[4..36].fill(0x55); // synthetic predecessor
+        input[4..36].copy_from_slice(&previous);
         input[36..68].copy_from_slice(&txid);
-        input[68..100].copy_from_slice(&block_commitments_hash(HISTORY, auth));
+        input[68..100].copy_from_slice(&block_commitments_hash(history, auth));
         input[100..104].copy_from_slice(&timestamp.to_le_bytes());
-        input[104..].copy_from_slice(&PARENT_BITS.to_le_bytes());
+        input[104..].copy_from_slice(&bits.to_le_bytes());
         Self {
             coinbase: tx,
             input,
+            history,
         }
     }
 
@@ -153,7 +177,7 @@ impl Template {
             0,
             vec![],
             0,
-            HISTORY,
+            self.history,
             vec![],
             0,
             header,
@@ -171,8 +195,21 @@ pub fn mine(candidate: [u8; 32]) -> Result<Vec<u8>, String> {
 /// Try at most 32 nonces on one local CPU worker, checking time between attempts.
 /// Use a release build. The caller advances its test clock independently.
 pub fn mine_at(candidate: [u8; 32], timestamp: u32) -> Result<Vec<u8>, String> {
-    let _guard = SOLVER.try_lock().map_err(|_| "lab solver unavailable")?;
     let template = Template::new(candidate, timestamp);
+    let header = solve(&template.input, fixture_target(PARENT_BITS)?)?;
+    let mut witness = LAB_MAGIC.to_vec();
+    witness.extend(
+        template
+            .proof(header)?
+            .encode()
+            .map_err(|e| e.to_string())?,
+    );
+    verify_at(candidate, timestamp, &witness)?;
+    Ok(witness)
+}
+
+fn solve(input: &[u8; 108], parent: Target) -> Result<ParentHeader, String> {
+    let _guard = SOLVER.try_lock().map_err(|_| "lab solver unavailable")?;
     let target = fixture_target(CHILD_BITS)?;
     let started = Instant::now();
     for n in 0..MAX_NONCES {
@@ -182,25 +219,17 @@ pub fn mine_at(candidate: [u8; 32], timestamp: u32) -> Result<Vec<u8>, String> {
         let mut nonce = [0; 32];
         nonce[..8].copy_from_slice(&n.to_le_bytes());
         let mut once = Some(nonce);
-        for solution in equihash::tromp::solve_200_9(&template.input, || once.take()) {
+        for solution in equihash::tromp::solve_200_9(input, || once.take()) {
             let mut bytes = Vec::with_capacity(PARENT_HEADER_BYTES);
-            bytes.extend_from_slice(&template.input);
+            bytes.extend_from_slice(input);
             bytes.extend_from_slice(&nonce);
             bytes.extend_from_slice(&[0xfd, 0x40, 0x05]);
             bytes.extend_from_slice(&solution);
             let header = ParentHeader::decode(&bytes).map_err(|e| e.to_string())?;
-            if header.check_target(target).is_err() {
+            if header.check_target(target).is_err() || header.check_target(parent).is_err() {
                 continue;
             }
-            let mut witness = LAB_MAGIC.to_vec();
-            witness.extend(
-                template
-                    .proof(header)?
-                    .encode()
-                    .map_err(|e| e.to_string())?,
-            );
-            verify_at(candidate, timestamp, &witness)?;
-            return Ok(witness);
+            return Ok(header);
         }
     }
     Err("lab nonce budget exhausted".into())

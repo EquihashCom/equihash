@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod chain;
 mod handoff;
+mod parent;
 
 use chain::{payment, Action, Block, State, MAX_FRAME, MAX_HEIGHT};
 use eq21_regtest::{Registry, FIXTURE};
@@ -20,7 +21,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const MAGIC: &[u8; 8] = b"EQ21LAB2";
 const TIMEOUT: Duration = Duration::from_secs(10);
-const USAGE: &str = "usage: eq21d claim DIR | redeem DIR 127.0.0.1:PORT | produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
+const USAGE: &str = "usage: eq21d merged-claim DIR JOB | merged-redeem DIR 127.0.0.1:PORT JOB | merged-status DIR | claim DIR | redeem DIR 127.0.0.1:PORT | produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
 
 fn ensure(ok: bool, message: &'static str) -> Result<()> {
     if ok {
@@ -34,17 +35,19 @@ struct Chain<'a> {
     dir: &'a Path,
     _lock: File,
     reg: Registry,
+    job: Option<&'a Path>,
     states: Vec<State>,
     blocks: Vec<Vec<u8>>,
 }
 
 impl<'a> Chain<'a> {
-    fn open(dir: &'a Path) -> Result<Self> {
+    fn open(dir: &'a Path, merged: bool, job: Option<&'a Path>) -> Result<Self> {
         let fixture = match env::var_os("EQ21_REGTEST_SNAPSHOT") {
             Some(path) => fs::read_to_string(path)?,
             None => FIXTURE.to_owned(),
         };
         let reg = Registry::load(&fixture)?;
+        let reg = if merged { reg.with_zcash_parent() } else { reg };
         fs::create_dir_all(dir)?;
         let marker = dir.join(".eq21-regtest");
         if !marker.try_exists()? {
@@ -66,7 +69,8 @@ impl<'a> Chain<'a> {
         let mut chain = Self {
             dir,
             _lock: lock,
-            states: vec![State::genesis(&reg)],
+            states: vec![State::start(&reg, merged)],
+            job,
             blocks: vec![],
             reg,
         };
@@ -255,9 +259,16 @@ fn run() -> Result<()> {
     let [command, dir, rest @ ..] = args.as_slice() else {
         return Err(USAGE.into());
     };
-    let mut chain = Chain::open(Path::new(dir))?;
+    let merged = command.starts_with("merged-");
+    let job = match (command.as_str(), rest) {
+        ("merged-claim", [file]) | ("merged-redeem", [_, file]) => Some(Path::new(file)),
+        _ => None,
+    };
+    let mut chain = Chain::open(Path::new(dir), merged, job)?;
     match (command.as_str(), rest) {
-        ("status", []) => (),
+        ("status" | "merged-status", []) => (),
+        ("merged-claim", [_]) => handoff::claim(&mut chain)?,
+        ("merged-redeem", [peer, _]) => handoff::redeem(&mut chain, peer.parse()?)?,
         ("claim", []) => handoff::claim(&mut chain)?,
         ("redeem", [peer]) => handoff::redeem(&mut chain, peer.parse()?)?,
         ("produce", []) => chain.produce(false, false)?,

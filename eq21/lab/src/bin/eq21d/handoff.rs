@@ -25,7 +25,9 @@ fn read_block(peer: &mut TcpStream) -> Result<Block> {
 }
 
 fn publish(chain: &mut Chain<'_>, peer: &mut TcpStream, action: Action, at: Instant) -> Result<()> {
-    let block = chain.state().solve(&chain.reg, action)?;
+    let block = chain
+        .state()
+        .solve_with_job(&chain.reg, action, chain.job)?;
     chain.append(block, true, Some(at))?;
     Chain::send(peer, chain.blocks.last().ok_or("missing mined block")?)
 }

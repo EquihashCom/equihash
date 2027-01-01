@@ -2,7 +2,17 @@
 
 An experimental Rust node for claiming a Bitcoin regtest output into Ironwood, spending the note to a transparent output and synchronizing the blocks over loopback. A local CPU miner solves Equihash (200,9). Each verifier checks the work through [Wolf’s header library](wcash-zcash-aux).
 
-**Regtest only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Run only the separate `eq21d` program for this experiment.
+**Isolated tests only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Use the disposable configurations in the test scripts.
+
+## Verify merged mining with local Zcash nodes
+
+Two `eq21d` processes mined a claim and an Ironwood withdrawal. A stock Zebra
+full node accepted the complete Zcash block embedded in each EQ21 block on a
+private NU8 network. A second stock node received both through peer relay.
+The [public blocks](eq21/lab/fixtures/merged) include the exact Equihash
+solutions. Both implementations rejected altered solutions below both targets.
+
+[Reproduce the run](eq21/docs/mining.md#local-full-node-test) · [Recorded results](eq21/docs/merged.txt)
 
 ## Send a claim from one node to another
 
@@ -52,7 +62,7 @@ cargo fetch --locked
 ./tools/verify.sh --epoch --live
 ```
 
-The 25-second interval follows [Zcash’s target spacing](https://zips.z.cash/zip-0218). This experiment uses a fixed test clock, optional timed publication and synthetic Zcash parent jobs. There is no difficulty retarget, live Zcash submission or public pool. The node supports one deposit, one withdrawal and up to 24 blocks. It can disconnect blocks explicitly and rejects a conflicting peer history. Automatic fork choice and wallet recovery remain open.
+The 25-second interval follows [Zcash’s target spacing](https://zips.z.cash/zip-0218). The default test uses a fixed clock, optional timed publication and synthetic parent jobs. The separate merged test submits two real blocks to local Zebra processes. EQ21 still lacks difficulty adjustment and a public pool. The node supports one deposit, one withdrawal and up to 24 blocks. It can disconnect blocks explicitly and rejects a conflicting peer history. Automatic fork choice and wallet recovery remain open.
 
 [Run log](eq21/docs/verification.txt) · [Commands and test coverage](eq21/docs/testing.md) · [Engineering plan](eq21/README.md) · [Mining](eq21/docs/mining.md) · [Claim rules](eq21/docs/claims.md)
 
