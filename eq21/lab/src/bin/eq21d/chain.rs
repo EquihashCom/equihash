@@ -151,6 +151,20 @@ impl State {
             .transpose()
     }
 
+    // Multiple valid parent headers can commit to the same child block.
+    // A peer resuming this lockstep trial must have the same parent too.
+    pub(super) fn locator(&self) -> Result<Id> {
+        let mut child = [0; 32];
+        hex::decode_to_slice(&self.tip, &mut child)?;
+        let Some(parent) = self.parent_hash()? else {
+            return Ok(child);
+        };
+        let mut input = b"EQ21/NU8-local-parent/sync/v1\0".to_vec();
+        input.extend(child);
+        input.extend(parent);
+        Ok(digest(&input))
+    }
+
     pub fn solve(&self, reg: &Registry, action: Action) -> Result<Block> {
         self.solve_with_job(reg, action, None)
     }
@@ -391,6 +405,10 @@ mod tests {
             (1, 4, 4_999_980_000)
         );
         assert_eq!(paid.timestamp - received.timestamp, 25);
+        let mut stale = received.clone();
+        stale.parent_tip.clone_from(&start.parent_tip);
+        assert_ne!(received.locator()?, stale.locator()?);
+        assert!(stale.validate(&reg, &second).is_err());
 
         let original = bytes(&second.work)?;
         // Envelope, history, link, nonce, solution, transaction count, leaf and payout.

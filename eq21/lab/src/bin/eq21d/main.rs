@@ -21,7 +21,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const MAGIC: &[u8; 8] = b"EQ21LAB2";
 const TIMEOUT: Duration = Duration::from_secs(10);
-const USAGE: &str = "usage: eq21d merged-claim DIR JOB | merged-redeem DIR 127.0.0.1:PORT JOB | merged-status DIR | claim DIR | redeem DIR 127.0.0.1:PORT | produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
+const USAGE: &str = "usage: eq21d merged-claim DIR JOB | merged-redeem DIR 127.0.0.1:PORT JOB | merged-status DIR | merged-serve DIR | merged-sync DIR 127.0.0.1:PORT HEIGHT | merged-rollback DIR HEIGHT | claim DIR | redeem DIR 127.0.0.1:PORT | produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
 
 fn ensure(ok: bool, message: &'static str) -> Result<()> {
     if ok {
@@ -165,7 +165,7 @@ impl<'a> Chain<'a> {
         } else {
             ensure(from <= to && to <= self.blocks.len(), "unavailable range")?;
         }
-        if request[10..] != hex::decode(&self.states[from].tip)? {
+        if request[10..] != self.states[from].locator()? {
             peer.write_all(b"MISMATCH")?;
             return Err("divergent chain".into());
         }
@@ -235,7 +235,7 @@ impl<'a> Chain<'a> {
         peer.set_write_timeout(Some(TIMEOUT))?;
         let mut request = MAGIC.to_vec();
         request.extend([self.state().height as u8, stop as u8]);
-        request.extend(hex::decode(&self.state().tip)?);
+        request.extend(self.state().locator()?);
         peer.write_all(&request)?;
         let mut magic = [0; 8];
         peer.read_exact(&mut magic)?;
@@ -285,10 +285,10 @@ fn run() -> Result<()> {
                 chain.append(block, true, None)?;
             }
         }
-        ("serve", []) => return chain.serve(),
+        ("serve" | "merged-serve", []) => return chain.serve(),
         ("sync", [peer]) => chain.sync(peer.parse()?, 2)?,
-        ("sync", [peer, height]) => chain.sync(peer.parse()?, height.parse()?)?,
-        ("rollback", [height]) => chain.rollback(height.parse()?)?,
+        ("sync" | "merged-sync", [peer, height]) => chain.sync(peer.parse()?, height.parse()?)?,
+        ("rollback" | "merged-rollback", [height]) => chain.rollback(height.parse()?)?,
         _ => return Err(USAGE.into()),
     }
     println!("{}", serde_json::to_string(chain.state())?);

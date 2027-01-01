@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Let a late EQ21 test peer resume merged block downloads, check both tips and replay a disconnected withdrawal on loopback."
+time: 2027-01-01T19:37:00Z

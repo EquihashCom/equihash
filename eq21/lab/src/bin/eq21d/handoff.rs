@@ -81,7 +81,7 @@ pub(super) fn claim(chain: &mut Chain<'_>) -> Result<()> {
         "expected withdrawal",
     )?;
     chain.append(block, true, None)?;
-    peer.write_all(&hex::decode(&chain.state().tip)?)?;
+    peer.write_all(&chain.state().locator()?)?;
     Ok(())
 }
 
@@ -119,8 +119,5 @@ pub(super) fn redeem(chain: &mut Chain<'_>, addr: SocketAddr) -> Result<()> {
     publish(chain, &mut peer, action, at)?;
     let mut tip = [0; 32];
     peer.read_exact(&mut tip)?;
-    ensure(
-        hex::encode(tip) == chain.state().tip,
-        "different final tips",
-    )
+    ensure(tip == chain.state().locator()?, "different final tips")
 }

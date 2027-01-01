@@ -221,6 +221,34 @@ def initialize(api):
     until(lambda: at_tip(api, GENESIS), 10, "genesis")
 
 
+def catch_up(binary, source, replica):
+    run = LIVE["sync"]["run"]
+    expected = run(binary, "merged-status", source, height=2)
+    with LIVE["child"](binary, "merged-serve", source) as server:
+        address = LIVE["endpoint"](server, time.monotonic() + 30)
+
+        def sync(height):
+            return run(binary, "merged-sync", replica, address, height, height=height)
+
+        first = sync(1)
+        check(first["parent_tip"] == block_hash(
+            bytes.fromhex(LIVE["sync"]["block"](source, 1)["work"])[40:]), "wrong first parent")
+        check(run(binary, "merged-status", replica, height=1) == first, "failed restart")
+        # The EQ21 block id without the parent binding is not a valid resume request.
+        host, port_number = address.split(":")
+        with socket.create_connection((host, int(port_number)), timeout=10) as conn:
+            conn.sendall(b"EQ21LAB2" + bytes([1, 2]) + bytes.fromhex(first["tip"]))
+            with conn.makefile("rb") as stream:
+                check(stream.read(8) == b"MISMATCH", "peer accepted an unbound child tip")
+        check(sync(2) == expected, "failed to resume at the withdrawal")
+        check(sync(2) == expected, "repeat sync changed the ledger")
+        check(run(binary, "merged-rollback", replica, 1, height=1) == first, "rollback failed")
+        check(sync(2) == expected, "resync after rollback diverged")
+        for name in ("1.json", "2.json"):
+            check((source / name).read_bytes() == (replica / name).read_bytes(), "relay mismatch")
+    print("PASS new EQ21 peer synced, restarted, rejected unbound tip, rolled back and resynced")
+
+
 def replay(args, root):
     node = root / "replay"
     run = LIVE["sync"]["run"]
@@ -242,6 +270,7 @@ def replay(args, root):
             prev = submit(validator, args.bin, node, data, prev, height, stamp)
         run(args.bin, "status", node, height=None)
         print("PASS synthetic profile rejected merged data directory")
+    catch_up(args.bin, node, root / "replica")
 
 
 def exercise(args, root):
@@ -285,6 +314,7 @@ def exercise(args, root):
             check((a / name).read_bytes() == (b / name).read_bytes(), "EQ21 bytes differ")
         print(f"PASS EQ21 claim, shield, withdrawal, replay, publication interval {interval/1000:.3f}s")
         print(json.dumps(left, sort_keys=True))
+        catch_up(args.bin, a, root / "replica")
         if args.save:
             args.save.mkdir()
             for name in ("1.json", "2.json"):

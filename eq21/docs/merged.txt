@@ -43,3 +43,36 @@ PASS H2 replayed EQ21 block 322dd9ce2d3fda3df44aa0519fd586f6a7e28ae8105a28beb4ad
 PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 17ec456ddfcd19690ed66a1e827d30cc2dc2678619d80134ee0791f5b01ed369
 PASS EQ21 claim, shield, withdrawal, replay, publication interval 25.015s
 {"claims": 1, "height": 2, "nullifiers": 4, "parent_tip": "17ec456ddfcd19690ed66a1e827d30cc2dc2678619d80134ee0791f5b01ed369", "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "322dd9ce2d3fda3df44aa0519fd586f6a7e28ae8105a28beb4add78212ff2bb3", "transparent": 4999980000}
+
+After adding parent-bound resume checks, saved block replay and late peer sync
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H1 replayed EQ21 block 35c630c00fd4c94de903b615232532f1e67e28553beba0bc7073436013a55323
+PASS H1 stock Zebra accepted, all readbacks byte-identical, nBits 206b851d, parent 2b6b90895a2ad50d00b5929785d62b6f300b514e1e09a06da5294bb0b6461f5b
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H2 replayed EQ21 block 0a4f2e7c9d521f8344cb3920218923228922e89357d9536ea8f216f83e7a376e
+PASS H2 stock Zebra accepted, all readbacks byte-identical, nBits 207fffff, parent 15728f7d3eba6338a56a43773d45d2fa94f530e1005d5ca95403fdb017560b8b
+PASS synthetic profile rejected merged data directory
+PASS new EQ21 peer synced, restarted, rejected unbound tip, rolled back and resynced
+
+After adding parent-bound resume checks, fresh keys and work
+PASS three isolated Zebra nodes initialized, proof of work enabled
+PASS NU8 V6 template received from peer-synced parent
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H1 replayed EQ21 block d0ee4be81597c3fea6ca9bb0bc8b73cec132f0d296f5a7324d04f8cc0eb1d06c
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 2725e1a595a786f194edb2ff505499f1ec3f0a1056d81c7af01982d11c86ac9f
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H2 replayed EQ21 block 9a3dece5cba6c9e1ef5f338df6aa21a688a63f7425544d9d9de7cda03ef15a18
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 31455c7684d18f1fb63e311c436ee22a834552db2b6ed7e6dd68ae28ec624aca
+PASS EQ21 claim, shield, withdrawal, replay, publication interval 25.013s
+{"claims": 1, "height": 2, "nullifiers": 4, "parent_tip": "31455c7684d18f1fb63e311c436ee22a834552db2b6ed7e6dd68ae28ec624aca", "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "9a3dece5cba6c9e1ef5f338df6aa21a688a63f7425544d9d9de7cda03ef15a18", "transparent": 4999980000}
+PASS new EQ21 peer synced, restarted, rejected unbound tip, rolled back and resynced
+
+Separate synthetic-parent tests with fresh Bitcoin Core 32.1 regtest fixture
+PASS fresh Bitcoin Core capture matches both pinned fixtures
+PASS loopback sync, restart, repeat sync, rollback and resync to tip 68f3b33ce8bc69afc4ee88daf1f2443e9889ad385ff4f4aba273aa98329be6e8
+PASS block timestamps 1700000059 and 1700000084 differ by 25 seconds
+PASS shielded 4999990000 sat, withdrew 4999980000 sat, 1 claim and 4 nullifiers
+PASS replica rejected altered work and a changed 24-second timestamp on disk
+PASS 24 timestamp steps of 25 seconds, 5000000000 subsidy + 20000 fees
+PASS 24-block loopback sync and offline restart at tip b294cf90b35204b986cae25f24f202e910acfe0434d8862523ed8c31a2d49c40
+PASS divergent one-block branch unchanged after rejected sync
