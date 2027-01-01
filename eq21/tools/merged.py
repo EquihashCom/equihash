@@ -164,7 +164,7 @@ def wait_for(path, processes):
     until(published, 90, str(path.name))
 
 
-def submit(validator, binary, node, data, prev, height, stamp, relay=None):
+def submit(validator, binary, node, data, prev, height, stamp, relay=None, audit=None):
     block = json.loads(data)
     work = bytes.fromhex(block["work"])
     check(work[:8] == b"EQ21ZEC1" and len(work) == 1691, "unexpected auxiliary proof")
@@ -189,16 +189,18 @@ def submit(validator, binary, node, data, prev, height, stamp, relay=None):
     check(at_tip(validator, prev), "invalid submission changed tip")
     # A third EQ21 data directory validates the same bad and good bytes
     # on successive restarts, without touching either live miner.
-    run = LIVE["sync"]["run"]
-    path = node / f"{height}.json"
+    def validate(content, valid):
+        if audit is not None:
+            return audit(height, content, valid)
+        (node / f"{height}.json").write_bytes(content)
+        return LIVE["sync"]["run"](binary, "merged-status", node, height=height if valid else None)
+
     block["work"] = (work[:40] + bad).hex()
-    path.write_text(json.dumps(block, separators=(",", ":")))
-    run(binary, "merged-status", node, height=None)
+    validate(json.dumps(block, separators=(",", ":")).encode(), False)
     print(f"PASS H{height} malformed solution below both targets rejected by stock Zebra and EQ21")
-    path.write_bytes(data)
-    state = run(binary, "merged-status", node, height=height)
+    state = validate(data, True)
     check(state["parent_tip"] == parent, "different parent on EQ21")
-    print(f"PASS H{height} replayed EQ21 block {state['tip']}")
+    print(f"PASS H{state['height']} replayed EQ21 block {state['tip']}")
     check(rpc(validator, "submitblock", raw.hex()) is None, "stock Zebra rejected solved block")
     nodes = [("validator", validator)]
     if relay:

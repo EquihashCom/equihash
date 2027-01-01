@@ -1,10 +1,12 @@
-# From one Bitcoin output to an Ironwood deposit
+# Legacy claim experiment
+
+The [Bitcoin history fork](history.md) supersedes this proposal. These instructions document the older tests.
 
 The node integration points below refer to [Wolf at `ab94883`][wolf] for a disposable prototype. The [node review](base-review.md) describes the production decision. The first end-to-end milestone is a local claim that produces a spendable Ironwood note, survives restart and reverses cleanly on a chain reorganization.
 
 ## Claims or direct import
 
-Prefer a one-time claim into Ironwood. A direct import would give holders a familiar experience with balances visible immediately and no separate membership proof. It would also require every full node to load the original outputs and correctly enforce Bitcoin witness programs, signature rules, timelocks and maturity on their first spend. Copying the scripts into a chain with different script semantics can invalidate the original spending conditions.
+The earlier test uses a one-time claim into Ironwood. A direct import would give holders a familiar experience with balances visible immediately and no separate membership proof. It would also require every full node to load the original outputs and correctly enforce Bitcoin witness programs, signature rules, timelocks and maturity on their first spend. Copying the scripts into a chain with different script semantics can invalidate the original spending conditions.
 
 Claims concentrate those checks in one transaction type and let wallets compute membership proofs offline. They still need a Bitcoin-compatible verifier and a way to pay fees on tiny outputs. Publish the complete snapshot so a proof service outage cannot prevent claims. If common script types cannot authorize claims safely, keep those allocations reserved and revisit direct import before promising full coverage.
 

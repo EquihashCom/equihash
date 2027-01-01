@@ -1,10 +1,31 @@
 # Equihash (EQ21)
 
-An experimental Rust node for claiming a Bitcoin regtest output into Ironwood, spending the note to a transparent output and synchronizing the blocks over loopback. A local CPU miner solves Equihash (200,9). Each verifier checks the work through [Wolf’s header library](wcash-zcash-aux).
+An experimental Bitcoin history fork with 25-second EQ21 blocks, Equihash
+merged mining and optional Ironwood shielding. The local node replays Bitcoin
+regtest from genesis and spends inherited outputs directly.
 
 **Isolated tests only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Use the disposable configurations in the test scripts.
 
-## Verify merged mining with local Zcash nodes
+## Verify the Bitcoin fork
+
+The [history test](eq21/docs/history.md) keeps original Bitcoin blocks 0–102.
+EQ21 block 103 extends the Bitcoin tip and spends two inherited outpoints.
+One pays transparently and the other shields to a second node. That node
+withdraws the note in block 104. A third peer synchronizes both eras.
+No claim, membership proof or snapshot is required in this path.
+
+```sh
+cd eq21
+cargo test --release --locked --bin eq21d fork:: -- --test-threads=1 --nocapture
+```
+
+[Bitcoin blocks](eq21/lab/fixtures/bitcoin-history.hex) · [EQ21 blocks](eq21/lab/fixtures/fork) · [Run log](eq21/docs/history.txt) · [Trace an output](eq21/docs/history.md#reproduce-the-direct-spends)
+
+The test covers one regtest fork point, P2WPKH inputs and two new blocks.
+The inherited Wolf daemon still needs an EQ21 network profile. The older
+snapshot and claim tests below remain for regression coverage.
+
+## Earlier merged mining test with local Zcash nodes
 
 Two `eq21d` processes mined a claim and an Ironwood withdrawal. A stock Zebra
 full node accepted the complete Zcash block embedded in each EQ21 block on a
@@ -14,7 +35,7 @@ solutions. Both implementations rejected altered solutions below both targets.
 
 [Reproduce the run](eq21/docs/mining.md#local-full-node-test) · [Recorded results](eq21/docs/merged.txt)
 
-## Send a claim from one node to another
+## Legacy claim exercise
 
 From the repository root, run the [two-node exercise](eq21/tools/handoff.py).
 
@@ -51,7 +72,7 @@ The [first block](eq21/lab/fixtures/blocks/1.json) contains the signed P2WPKH cl
 | 2 | 50 | 0 | 49.99980000 | 4.16686666 |
 | 24 | 50 | 0 | 49.99980000 | 50.00020000 |
 
-The two fees transfer 0.0002 EQ21 to the miner. Block 24 completes one Bitcoin subsidy interval of 50 coins in this early test era. The proposed supply limit is 21 million EQ21, including the snapshot reserve. The [schedule](eq21/docs/supply.md) follows the remaining Bitcoin subsidy after the chosen snapshot height. No mainnet height has been selected.
+The two fees transfer 0.0002 EQ21 to the miner. Block 24 completes one Bitcoin subsidy interval of 50 coins in this early test era. The proposed supply limit is 21 million EQ21, including inherited outputs. The [schedule](eq21/docs/supply.md) follows the remaining Bitcoin subsidy after the chosen snapshot height. No mainnet height has been selected.
 
 ## Mine and synchronize
 

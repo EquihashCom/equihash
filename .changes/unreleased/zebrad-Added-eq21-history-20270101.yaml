@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Replay an isolated Bitcoin regtest history in EQ21, spend and shield inherited outpoints directly and trace public payments across the fork. Include a separate read-only Bitcoin archive tool. Inherited Wolf networks are unchanged."
+time: 2027-01-01T20:29:00Z

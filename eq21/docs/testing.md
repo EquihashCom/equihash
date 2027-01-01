@@ -9,6 +9,8 @@ cargo fetch --locked
 
 ## What runs
 
+- The [history fork test](history.md) starts with original Bitcoin regtest blocks and spends inherited outputs directly. Use its separate harness for fresh merged mining and independent Bitcoin Core verification.
+
 - The separate [full-node test](mining.md#local-full-node-test) pairs two EQ21 nodes with three Zcash daemons. The [recorded results](merged.txt) include a second validation of the saved blocks on fresh state. The commands below use synthetic parents unless explicitly stated.
 
 - The default `./tools/verify.sh` replays the [published blocks](../lab/fixtures/blocks), generates new Ironwood proofs, mines locally and launches a producer and a replica with separate temporary directories. It uses the [stored Bitcoin snapshot](../lab/fixtures/snapshot.json). Keys are disposable. The Bitcoin key is public.

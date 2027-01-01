@@ -1,6 +1,6 @@
 # Choosing a node for EQ21
 
-**Decision checkpoint · 1 January 2027.** Demonstrate the first end-to-end payment on a disposable Wolf child. In parallel, prepare a clean branch from a supported Zebra release as the preferred production base. Decide before committing to a public testnet or freezing the wire format. Wolf can earn the production role by demonstrating equivalent security patches, a successful upgrade rehearsal and a smaller ongoing maintenance burden.
+**Earlier decision checkpoint · 1 January 2027.** Demonstrate the first end-to-end payment on a disposable Wolf child. In parallel, prepare a clean branch from a supported Zebra release as the preferred production base. Decide before committing to a public testnet or freezing the wire format. Wolf can earn the production role by demonstrating equivalent security patches, a successful upgrade rehearsal and a smaller ongoing maintenance burden.
 
 ## What each base buys
 
@@ -8,7 +8,7 @@
 
 Zebra offers a shorter path from an upstream fix to a reviewed child release. The [Wolf lockfile](https://github.com/w-cash/wolf/blob/ab94883a3d72ee4c0c899d5bbd5c2db11152a04f/Cargo.lock) contains three versions each of `zebra-chain`, `orchard`, `halo2_proofs`, `zcash_primitives` and `zcash_protocol`. Its [local overrides](https://github.com/w-cash/wolf/blob/ab94883a3d72ee4c0c899d5bbd5c2db11152a04f/Cargo.toml#L202-L232) include historical parent compatibility code. A new chain has no old WEC blocks to replay. [Zebra’s lockfile](https://github.com/ZcashFoundation/zebra/blob/ffb797028f9559fe330ee87f40d23068174cd834/Cargo.lock) has one of each, respectively 20.0.0, 0.17.0, 0.4.2, 0.32.0 and 0.12.0. Count actual runtime dependencies with Cargo before comparing maintenance costs.
 
-Preserve upstream Ironwood circuits, verification keys and note formats. Keep EQ21 changes reviewable in separate patches for network and wallet domains, allowed transaction versions and pools, issuance, Bitcoin claims and merged mining. Both candidates need new claim authorization and atomic reserve accounting. Drop both networks’ existing reward schedules, recipients and checkpoints from the child. Test every independent chain rule. An upstream review cannot cover these changes.
+Preserve upstream Ironwood circuits, verification keys and note formats. Keep EQ21 changes reviewable in separate patches for network and wallet domains, allowed transaction versions and pools, issuance, [direct inherited spends](history.md) and merged mining. Both candidates need Bitcoin history validation and atomic UTXO accounting. Drop both networks’ existing reward schedules, recipients and checkpoints from the child. Test every independent chain rule. An upstream review cannot cover these changes.
 
 ## Upgrade boundaries
 

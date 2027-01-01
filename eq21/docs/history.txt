@@ -1,0 +1,73 @@
+EQ21 direct inherited spends, private regtest, 1 January 2027 UTC
+Base 2a53176. macOS arm64, EQ21 release rustc 1.93.1. Bitcoin Core 32.1 regtest only.
+Zebra 8.0.1 validator and Wolf template build as recorded in merged.txt.
+Bitcoin H0 through H102, EQ21 H103 and H104, independent NU8 parent H1 and H2.
+Public vectors, no mainnet BTC. Only the pinned P2WPKH regtest path is enabled.
+
+SHA-256
+b4b3eaac69f4398e3b321db2f188ce9386958ea07e5093b090a5eb5b6f1b7e71  lab/fixtures/bitcoin-history.hex
+157fce7cd985f23797ec7460531805742b10fa158dabd86a4df1ddb27bd8e2e7  lab/fixtures/fork/103.json
+ad58bc6bef807e5dadf6ce70e0dfb393d293691c67f6c042b3cdeac612ec0103  lab/fixtures/fork/104.json
+
+Initial fresh mining run that produced the public vectors
+PASS Bitcoin Core 32.1 and EQ21 agree on all 103 blocks and 3 UTXOs at 27fe528ee6aa17b7206ad5ce73585f7cbcdbe4659b423d90db2657e10cdbf1e6
+PASS peer-synced Zebra template ready, PoW enabled
+PASS empty receiver downloaded and verified genesis through 102 before EQ21
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H103 replayed EQ21 block eb15041fa5e75494f7a6057403e39c4e661eb943a442822a1e9f1610903895c6
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 1177c3905396d93b87358285b8d3caa7132406f6e32c3d5672c63bfa76ff7cef
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H104 replayed EQ21 block edfe4ccf555e5545e35994b9b38c29dde9227a52613e1850dca8dbf49d6e45d1
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 32b4d80d4d608e315b9745b972e6fb97a9db1a38317c098ca3fd687ef852f2f3
+PASS both EQ21 nodes replayed identical histories, interval 25.901s
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:0 -> H103 transparent
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:1 -> H103 shield
+PASS 29.9999 transparent, 19.9998 shielded, 19.9997 withdrawn, immature reward preserved
+PASS Core rejected EQ21 signature, accepted Bitcoin signature for same txid 97f6f236758f48f5736ec121092007293ba9064b3b134ee3f8415b5519bfd8a1
+
+Independent full replay on new state, including late EQ21 peer
+PASS Bitcoin Core 32.1 and EQ21 agree on all 103 blocks and 3 UTXOs at 27fe528ee6aa17b7206ad5ce73585f7cbcdbe4659b423d90db2657e10cdbf1e6
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H103 replayed EQ21 block eb15041fa5e75494f7a6057403e39c4e661eb943a442822a1e9f1610903895c6
+PASS H1 stock Zebra accepted, all readbacks byte-identical, nBits 206b851d, parent 1177c3905396d93b87358285b8d3caa7132406f6e32c3d5672c63bfa76ff7cef
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H104 replayed EQ21 block edfe4ccf555e5545e35994b9b38c29dde9227a52613e1850dca8dbf49d6e45d1
+PASS H2 stock Zebra accepted, all readbacks byte-identical, nBits 207fffff, parent 32b4d80d4d608e315b9745b972e6fb97a9db1a38317c098ca3fd687ef852f2f3
+PASS empty third peer synced both eras through H104 and restarted
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:0 -> H103 transparent
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:1 -> H103 shield
+PASS 29.9999 transparent, 19.9998 shielded, 19.9997 withdrawn, immature reward preserved
+PASS Core rejected EQ21 signature, accepted Bitcoin signature for same txid 97f6f236758f48f5736ec121092007293ba9064b3b134ee3f8415b5519bfd8a1
+
+Separate resumable Bitcoin history archive
+PASS read-only bitcoin-cli archive transport on isolated regtest
+PASS wrong anchor and conflicting resume rejected
+PASS interrupted batch rolled back, import resumed, second run added nothing
+PASS 103 raw blocks, three UTXOs match Core, H102 output traces to H1
+
+EQ21 workspace only
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline --release -- -D warnings
+./tools/verify.sh --fresh-core
+34 tests passed. Legacy snapshot and merged replay also passed.
+
+Timing control
+A separate concurrent run passed dual submission but failed paced publication at 37.937s.
+Threshold unchanged at 24.900-27.000s. Timestamp steps remain fixed at 25s.
+
+New live run with fresh work, late peer and unchanged timing threshold
+PASS Bitcoin Core 32.1 and EQ21 agree on all 103 blocks and 3 UTXOs at 27fe528ee6aa17b7206ad5ce73585f7cbcdbe4659b423d90db2657e10cdbf1e6
+PASS peer-synced Zebra template ready, PoW enabled
+PASS empty receiver downloaded and verified genesis through 102 before EQ21
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H103 replayed EQ21 block 3e39853220d8ca919e10900280f216575c380a72eab86b7f95be440d3061fdd3
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 0cf3b10499032236107e7d080edfddcfbfe28b8df0acf2f981a53fa5a4f368d6
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H104 replayed EQ21 block b141345272dd80426057f37320db1b4b9f106284b2fd393b2b0fdbe2629a731e
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 1882aeb3b144a727d1eb8b4af27271159e35536b1142cb1d64c52befdb1b3e0a
+PASS both EQ21 nodes replayed identical histories, interval 25.009s
+PASS empty third peer synced both eras through H104 and restarted
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:0 -> H103 transparent
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:1 -> H103 shield
+PASS 29.9999 transparent, 19.9998 shielded, 19.9997 withdrawn, immature reward preserved
+PASS Core rejected EQ21 signature, accepted Bitcoin signature for same txid 97f6f236758f48f5736ec121092007293ba9064b3b134ee3f8415b5519bfd8a1

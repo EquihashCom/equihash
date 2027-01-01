@@ -1,5 +1,6 @@
-//! Isolated EQ21 exercise. Only the two public regtest UTXOs in fixtures/ exist.
-//! This intentionally has no network, seed import, BTC spend or consensus wire format.
+//! Isolated EQ21 regtest experiments. The history path and legacy snapshot are separate.
+pub mod direct;
+pub mod history;
 use bitcoin::{
     hashes::{sha256, Hash},
     secp256k1::{Secp256k1, SecretKey},

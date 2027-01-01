@@ -2,6 +2,7 @@
 //! No public RPC, wallet import, real network addresses or parent submission.
 #![forbid(unsafe_code)]
 mod chain;
+mod fork;
 mod handoff;
 mod parent;
 
@@ -259,6 +260,9 @@ fn run() -> Result<()> {
     let [command, dir, rest @ ..] = args.as_slice() else {
         return Err(USAGE.into());
     };
+    if command.starts_with("fork-") {
+        return fork::run(command, Path::new(dir), rest);
+    }
     let merged = command.starts_with("merged-");
     let job = match (command.as_str(), rest) {
         ("merged-claim", [file]) | ("merged-redeem", [_, file]) => Some(Path::new(file)),

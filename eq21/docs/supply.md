@@ -1,10 +1,10 @@
 # Continuing Bitcoin issuance on a 25-second chain
 
-The design reserves one atomic unit per eligible satoshi. A coin has 100,000,000 units. Every unclaimed entitlement counts against the cap. Genesis pays zero. Future mining rewards follow Bitcoin's remaining subsidy schedule. Equihash determines valid work. The new chain determines its own rewards.
+The [history fork](history.md) inherits one atomic unit per unspent satoshi. A coin has 100,000,000 units. All inherited value counts against the cap. There is no second genesis payout. Future mining rewards follow Bitcoin's remaining subsidy schedule. Equihash determines valid work. The new chain determines its own rewards.
 
 ## Exact mapping
 
-Let H be the last Bitcoin block included in the snapshot. Let k start at 1 for the first child block. At a 25-second target, 24 child blocks share one 600-second Bitcoin interval’s subsidy. The model computes each block’s share in integer atomic units.
+Let H be the last shared Bitcoin height. Let k be the number of EQ21 blocks after H. The first new block has absolute height H + 1 and k = 1. At a 25-second target, 24 child blocks share one 600-second Bitcoin interval’s subsidy. The model computes each block’s share in integer atomic units.
 
 ```text
 n = H + 1 + floor((k − 1) / 24)
@@ -38,8 +38,8 @@ The [payment test](../lab/tests/payment.rs) uses the [regtest fixture](claims.md
 
 1. Require the verified initial reserve plus all future rewards to be at most 2,100,000,000,000,000 units. Reject any reserve larger than the scheduled subsidy through H less the 50 BTC genesis reward. These bounds supplement independent verification of every snapshot record.
 2. For each block require coinbase value to equal subsidy plus fees. Include transparent and Ironwood values once. The proposed profile has no slow start, permanent tail, foundation payout, lockbox or other issuance.
-3. At every accepted tip check that the unclaimed reserve, transparent UTXOs, net Ironwood pool and any permanently retired value sum to the initial reserve plus cumulative new subsidies. Define retired value precisely in consensus. It must be derivable from actual transactions and cannot be a balancing adjustment. Fees only transfer value. Verify the same totals after disconnect, replay and reindex.
-4. Use checked integer operations. Test zero-subsidy blocks with and without fees, over-claims by one unit, underpayment, nonexistent claims and duplicate fees.
+3. At every accepted tip check that the transparent UTXOs (including inherited outputs), net Ironwood pool and any permanently retired value sum to the initial reserve plus cumulative new subsidies. Define retired value precisely in consensus. It must be derivable from actual transactions and cannot be a balancing adjustment. Fees only transfer value. Verify the same totals after disconnect, replay and reindex.
+4. Use checked integer operations. Test zero-subsidy blocks with and without fees, overspending by one unit, underpayment, nonexistent inputs and duplicate fees.
 
 ## Wolf implementation points
 
