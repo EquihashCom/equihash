@@ -4,6 +4,25 @@ An experimental Rust node for claiming a Bitcoin regtest output into Ironwood, s
 
 **Regtest only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Run only the separate `eq21d` program for this experiment.
 
+## Send a claim from one node to another
+
+From the repository root, run the [two-node exercise](eq21/tools/handoff.py).
+
+```sh
+cd eq21
+cargo build --release --locked --bin eq21d
+RAYON_NUM_THREADS=4 python3 -IB tools/handoff.py --bin target/release/eq21d
+```
+
+Node B generates a disposable Ironwood spending key and gives A its public address.
+A claims a 50 BTC regtest output and mines the deposit. B verifies the block,
+decrypts the 49.9999 EQ21 note, spends it and mines a 49.9998 EQ21 transparent
+payment. A independently checks the withdrawal. Both nodes restart and replay
+their own files. B then rolls back the withdrawal and requests it from A again.
+
+To replay the [saved pair](eq21/lab/fixtures/handoff) from the [recorded run](eq21/docs/handoff.txt),
+use `cargo test --release --locked --bin eq21d replay_two_node_handoff -- --nocapture` inside `eq21/`.
+
 ## Verify the saved blocks
 
 From a clone with Rustup, a C compiler and Python 3 on macOS or Linux, run the following commands. The first build downloads locked Rust dependencies.

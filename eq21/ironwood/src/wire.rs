@@ -74,7 +74,7 @@ pub fn check_spend(
     })
 }
 
-fn encode(bundle: &Payment) -> Vec<u8> {
+pub(super) fn encode(bundle: &Payment) -> Vec<u8> {
     let mut buf = Vec::with_capacity(LEN);
     buf.push(2);
     for action in bundle.actions() {
@@ -122,7 +122,7 @@ fn action(input: &mut &[u8]) -> Result<Action<()>, String> {
     Action::from_parts(nf, rk, cmx, ciphertext, cv, ()).map_err(|e| format!("invalid action {e:?}"))
 }
 
-fn decode(mut bytes: &[u8]) -> Result<Payment, String> {
+pub(super) fn decode(mut bytes: &[u8]) -> Result<Payment, String> {
     // Neither CompactSize field controls allocation or loop bounds.
     if bytes.len() != LEN || field::<1>(&mut bytes)? != [2] {
         return Err("expected exactly two Ironwood actions and a canonical bundle length".into());

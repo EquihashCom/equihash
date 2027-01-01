@@ -245,18 +245,91 @@ fn inclusion(
     Ok((root, path))
 }
 
-/// Shield a synthetic deposit, recover its V3 note by trial decryption, then
-/// spend the entire note into one transparent output plus the given fee.
-pub fn roundtrip(deposit: u64, fee: u64, destination_script: &[u8]) -> Result<Receipt, String> {
-    validate(deposit, fee, destination_script)?;
-    let withdrawn = deposit - fee;
+/// Single-use regtest recipient. The secret only lives in the receiving process.
+pub struct Receiver(SpendingKey);
+
+impl Receiver {
+    pub fn generate() -> Result<Self, String> {
+        let mut rng = StdRng::try_from_rng(&mut SysRng).map_err(|_| "OS randomness unavailable")?;
+        let mut bytes = [0; 32];
+        rng.fill_bytes(&mut bytes);
+        Option::<SpendingKey>::from(SpendingKey::from_bytes(bytes))
+            .map(Self)
+            .ok_or_else(|| "invalid disposable key".into())
+    }
+
+    /// Raw Ironwood receiver for the local test network.
+    pub fn address(&self) -> [u8; 43] {
+        FullViewingKey::from(&self.0)
+            .address_at(0u32, Scope::External)
+            .to_raw_address_bytes()
+    }
+
+    /// Recover a note solely from its public bundle and the local spending key.
+    pub fn withdraw(
+        self,
+        bytes: &[u8],
+        deposit: u64,
+        fee: u64,
+        destination_script: &[u8],
+    ) -> Result<Receipt, String> {
+        validate(deposit, fee, destination_script)?;
+        let shield = wire::decode(bytes)?;
+        let effects = effects(&shield)?;
+        verify_shield(&shield, deposit, effects)?;
+        let withdrawn = deposit - fee;
+        let sk = self.0;
+        let fvk = FullViewingKey::from(&sk);
+        let recipient = fvk.address_at(0u32, Scope::External);
+        let mut rng = StdRng::try_from_rng(&mut SysRng).map_err(|_| "OS randomness unavailable")?;
+        let mut recovered = shield.decrypt_outputs_with_keys(&[fvk.to_ivk(Scope::External)]);
+        if recovered.len() != 1 {
+            return Err("expected exactly one incoming note".into());
+        }
+        let (position, _, note, to, _) = recovered.pop().ok_or("missing note")?;
+        if note.version() != NoteVersion::V3
+            || note.value() != NoteValue::from_raw(deposit)
+            || to != recipient
+        {
+            return Err("incorrect recovered note".into());
+        }
+        let (root, path) = inclusion(&shield, position, note.commitment().into())?;
+        let nullifier = note.nullifier(&fvk).to_bytes();
+        let mut builder = Builder::new(BundleType::DEFAULT, IRON, Flags::OUTPUTS_DISABLED, root)
+            .map_err(|e| format!("withdrawal configuration failed {e:?}"))?;
+        builder
+            .add_spend(fvk, note, path)
+            .map_err(|e| format!("spend creation failed {e:?}"))?;
+        let (spend, withdrawal) = authorize(
+            builder,
+            &mut rng,
+            &[SpendAuthorizingKey::from(&sk)],
+            |commitment| withdrawal_digest(commitment, withdrawn, fee, destination_script),
+        )?;
+        let receipt = Receipt {
+            deposit,
+            withdrawn,
+            effects,
+            nullifier,
+            withdrawal,
+            shield,
+            spend,
+            spent_note: nullifier,
+        };
+        receipt.verify_destination(destination_script)?;
+        Ok(receipt)
+    }
+}
+
+/// Prove a deposit to another process's public receiver. No spending key
+/// or note opening is supplied to the sender.
+pub fn shield_to(address: &[u8; 43], deposit: u64) -> Result<Vec<u8>, String> {
+    if !(1..=MAX_MONEY).contains(&deposit) {
+        return Err("deposit out of range".into());
+    }
+    let recipient = Option::from(orchard::Address::from_raw_address_bytes(address))
+        .ok_or("invalid Ironwood receiver")?;
     let mut rng = StdRng::try_from_rng(&mut SysRng).map_err(|_| "OS randomness unavailable")?;
-    let mut bytes = [0; 32];
-    rng.fill_bytes(&mut bytes);
-    let sk = Option::<SpendingKey>::from(SpendingKey::from_bytes(bytes))
-        .ok_or("invalid disposable key")?;
-    let fvk = FullViewingKey::from(&sk);
-    let recipient = fvk.address_at(0u32, Scope::External);
     let mut builder = Builder::new(
         BundleType::DEFAULT,
         IRON,
@@ -270,42 +343,15 @@ pub fn roundtrip(deposit: u64, fee: u64, destination_script: &[u8]) -> Result<Re
     let (shield, effects) = authorize(builder, &mut rng, &[], |commitment| commitment)?;
     verify_shield(&shield, deposit, effects)?;
 
-    let mut recovered = shield.decrypt_outputs_with_keys(&[fvk.to_ivk(Scope::External)]);
-    if recovered.len() != 1 {
-        return Err("expected exactly one incoming note".into());
-    }
-    let (position, _, note, to, _) = recovered.pop().ok_or("missing note")?;
-    if note.version() != NoteVersion::V3
-        || note.value() != NoteValue::from_raw(deposit)
-        || to != recipient
-    {
-        return Err("incorrect recovered note".into());
-    }
-    let (root, path) = inclusion(&shield, position, note.commitment().into())?;
-    let nullifier = note.nullifier(&fvk).to_bytes();
-    let mut builder = Builder::new(BundleType::DEFAULT, IRON, Flags::OUTPUTS_DISABLED, root)
-        .map_err(|e| format!("withdrawal configuration failed {e:?}"))?;
-    builder
-        .add_spend(fvk, note, path)
-        .map_err(|e| format!("spend creation failed {e:?}"))?;
-    let (spend, withdrawal) = authorize(
-        builder,
-        &mut rng,
-        &[SpendAuthorizingKey::from(&sk)],
-        |commitment| withdrawal_digest(commitment, withdrawn, fee, destination_script),
-    )?;
-    let receipt = Receipt {
-        deposit,
-        withdrawn,
-        effects,
-        nullifier,
-        withdrawal,
-        shield,
-        spend,
-        spent_note: nullifier,
-    };
-    receipt.verify_destination(destination_script)?;
-    Ok(receipt)
+    Ok(wire::encode(&shield))
+}
+
+/// Single-process convenience wrapper for earlier regtest fixtures.
+pub fn roundtrip(deposit: u64, fee: u64, destination_script: &[u8]) -> Result<Receipt, String> {
+    validate(deposit, fee, destination_script)?;
+    let receiver = Receiver::generate()?;
+    let shield = shield_to(&receiver.address(), deposit)?;
+    receiver.withdraw(&shield, deposit, fee, destination_script)
 }
 
 #[cfg(test)]
@@ -327,6 +373,20 @@ mod tests {
                 )
             },
         )
+    }
+
+    #[test]
+    fn only_the_intended_wallet_recovers_the_note() {
+        let receiver = Receiver::generate().unwrap();
+        let other = Receiver::generate().unwrap();
+        let bytes = shield_to(&receiver.address(), 50_000).unwrap();
+        assert!(other.withdraw(&bytes, 50_000, 500, &destination()).is_err());
+        let receipt = receiver
+            .withdraw(&bytes, 50_000, 500, &destination())
+            .unwrap();
+        assert_eq!(receipt.shield_bytes(), bytes);
+        receipt.verify_destination(&destination()).unwrap();
+        assert!(shield_to(&[0; 43], 50_000).is_err());
     }
 
     #[test]

@@ -6,6 +6,7 @@ core=false
 paced=""
 long=false
 live=false
+handoff=false
 archive=false
 for arg in "$@"; do
     case "$arg" in
@@ -13,8 +14,9 @@ for arg in "$@"; do
         --paced) paced="--paced" ;;
         --epoch) long=true ;;
         --live) live=true ;;
+        --handoff) handoff=true ;;
         --source-check) archive=true ;;
-        *) echo "usage: tools/verify.sh [--fresh-core] [--paced] [--epoch] [--live] [--source-check]" >&2; exit 2 ;;
+        *) echo "usage: tools/verify.sh [--fresh-core] [--paced] [--epoch] [--live] [--handoff] [--source-check]" >&2; exit 2 ;;
     esac
 done
 mkdir -p .local
@@ -22,7 +24,7 @@ if "$archive"; then
     python3 -IB tools/prepare_wolf.py --offline
     python3 -IB tools/check_mining.py .. .local/wolf-parent
 fi
-export CARGO_TARGET_DIR="$PWD/.local/iron-build"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.local/iron-build}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-4}"
 unset EQ21_REGTEST_SNAPSHOT
@@ -48,4 +50,7 @@ if "$long"; then
 fi
 if "$live"; then
     python3 -IB tools/live.py --bin "$CARGO_TARGET_DIR/release/eq21d"
+fi
+if "$handoff"; then
+    python3 -IB tools/handoff.py --bin "$CARGO_TARGET_DIR/release/eq21d"
 fi

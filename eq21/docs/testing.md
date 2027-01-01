@@ -15,6 +15,36 @@ cargo fetch --locked
 - The [live test](../tools/live.py) runs with `--live`. Both processes run at once. The producer waits for a replica, prepares the proofs, solves each job and schedules publication at 25 and 50 seconds. The test times the appearance of verified files on the replica using a monotonic clock. It requires the first to arrive before the second is published. Disk writes, verification and OS scheduling affect the measured interval. This is a local relay measurement with fixed difficulty.
 - The optional `--source-check` validates the local Wolf mining sources against pinned files and compares them with the private parent sources. Run `python3 -IB tools/prepare_wolf.py` once beforehand. The [bootstrap](../tools/prepare_wolf.py) checks archive digests, extracts regular files into `.local` and refuses changes to cached files. Use Python 3.12 or a Python with the tarfile data filter backport.
 
+## Claim on A and withdraw on B
+
+Run `./tools/verify.sh --handoff` for the [two-process exercise](../tools/handoff.py)
+with newly generated proofs and work. Add `--fresh-core` to use a regenerated
+Bitcoin regtest snapshot. Add `--epoch` for a separate 24-block sync run.
+The default target directory is `.local/iron-build`. The script respects
+`CARGO_TARGET_DIR` if set.
+
+The `claim` command binds only to loopback and waits ten seconds for `redeem`.
+B creates a one-use wallet and sends a raw 43-byte public receiver with the
+protocol tag and genesis identity. The peer connection is unauthenticated and
+suitable only for disposable local fixtures. A sends the first solved block.
+B validates and stores it before deriving the witness and authorizing the spend.
+It returns the second solved block and checks A's acknowledgement of its tip.
+The spending key expires with the B process. Restart checks cover the public
+ledger only. The final transparent script and both miners' payout scripts use
+public test destinations.
+
+The fixed test clock advances by 25 seconds per block. A waits until 25 seconds
+after learning B's receiver. B waits until 25 seconds after receiving A's block.
+The harness checks a 24.9 to 27 second publication interval and fails on a late
+job. This exercises timing on one host. It does not measure long-run difficulty
+or demonstrate acceptance by a Zcash parent node.
+
+The [captured public blocks](../lab/fixtures/handoff) can be verified against
+the [run log](handoff.txt) with `cargo test --release --locked --bin eq21d replay_two_node_handoff -- --nocapture`.
+The replay verifies consensus checks in the experiment. To observe independent
+processes and timing, repeat the live exercise. For a new copy of both blocks,
+pass `--save-public NEW_DIRECTORY` to `tools/handoff.py` with the binary path.
+
 ## Run the peers by hand
 
 After building with the verification script, choose two new empty directories. In terminal A run the following and leave the process running. It prints a loopback address.

@@ -1,0 +1,39 @@
+EQ21 regtest, 1 January 2027 UTC
+macOS arm64, Rust 1.93.1, Bitcoin Core 32.1, Wolf auxiliary header validation
+Fixed target and paced publication. Synthetic parent jobs. No public network.
+
+Saved blocks in lab/fixtures/handoff
+python3 -IB tools/handoff.py --bin target/release/eq21d --save-public lab/fixtures/handoff
+START distinct A and B processes with empty directories
+PASS A mined the claim, B synchronized 4999990000 shielded units at d43a0679e2d408c769360d976dd64ddbabf7984609dfe433b97c30754ba3be80
+PASS identical block 1 SHA-256 8e9b32a352478e4a52e02e888502b72d4561f2eb61c48cfe101090eb83c58a31
+PASS identical block 2 SHA-256 69d3f0fc9bfc22b542c4b5e15604a025f8d5d6d5d18cbdceb852c46e7d77c2fe
+PASS B mined the withdrawal, A accepted it, 25.019 seconds between publications and 25 seconds between block timestamps
+PASS both nodes replayed {"claims": 1, "height": 2, "nullifiers": 4, "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "2c075d4659792eb9742253dd185c812c0320f63f471b204d558c89436dbf4f52", "transparent": 4999980000}
+PASS B disconnected the withdrawal and recovered it from A
+
+Separate run from a fresh Bitcoin Core capture with new keys and work
+./tools/verify.sh --fresh-core --handoff --epoch
+25 Rust tests passed in the EQ21 workspace. Selected output follows.
+PASS fresh Bitcoin Core capture matches both pinned fixtures
+test tests::only_the_intended_wallet_recovers_the_note ... ok
+test chain::tests::replay_two_node_handoff ... Validated A's deposit and B's withdrawal at 2c075d4659792eb9742253dd185c812c0320f63f471b204d558c89436dbf4f52
+PASS loopback sync, restart, repeat sync, rollback and resync to tip 414ee075e43a2061c85b7d5f31d05869c894f54f3a1e5129cb8a852a27bc5bc9
+PASS block timestamps 1700000059 and 1700000084 differ by 25 seconds
+PASS shielded 4999990000 sat, withdrew 4999980000 sat, 1 claim and 4 nullifiers
+PASS replica rejected altered work and a changed 24-second timestamp on disk
+PASS 24 timestamp steps of 25 seconds, 5000000000 subsidy + 20000 fees
+PASS 24-block loopback sync and offline restart at tip 165b485d14aa75eee5eb0cb01c9aea5d096d273d24baf464c2685563559e8e7d
+PASS divergent one-block branch unchanged after rejected sync
+START distinct A and B processes with empty directories
+PASS A mined the claim, B synchronized 4999990000 shielded units at 19a6e353d66c146fb3a179910eaac9b1c5a4827347ccd3ad636d7fca03609095
+PASS identical block 1 SHA-256 72f5518ebf15d8f679f25881bca77f4e616afc4e426d4d05c9caebf938bafbbb
+PASS identical block 2 SHA-256 cbd70630522a41f239d427d3c91efeb87a4444aeedd654dbd961480a213c54d8
+PASS B mined the withdrawal, A accepted it, 25.014 seconds between publications and 25 seconds between block timestamps
+PASS both nodes replayed {"claims": 1, "height": 2, "nullifiers": 4, "reserve": 5000000000, "rewards": 416686666, "shielded": 0, "timestamp": 1700000084, "tip": "39af774b7673406c99d6b197ae5f00f956a1bff69b00f34ec51dad4498ffbac5", "transparent": 4999980000}
+PASS B disconnected the withdrawal and recovered it from A
+
+Additional local protocol checks
+PASS foreign-genesis eq21d: wrong handoff network
+PASS invalid-receiver eq21d: invalid Ironwood receiver
+PASS non-loopback peer refused before connecting

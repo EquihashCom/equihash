@@ -119,6 +119,14 @@ impl State {
         }
     }
 
+    pub(super) fn deposit(&self) -> Result<(u64, &[u8])> {
+        ensure(self.shielded > 0, "no unspent deposit")?;
+        Ok((
+            self.shielded,
+            self.shield.as_deref().ok_or("missing deposit")?,
+        ))
+    }
+
     pub fn solve(&self, reg: &Registry, action: Action) -> Result<Block> {
         ensure(self.height < MAX_HEIGHT, "end of test interval")?;
         let height = self.height + 1;
@@ -280,6 +288,34 @@ mod tests {
         );
         assert_eq!(paid.timestamp - initial.timestamp, 50);
         println!("Revalidated public blocks 1 and 2, tip {}", paid.tip);
+        Ok(())
+    }
+
+    #[test]
+    fn replay_two_node_handoff() -> Result<()> {
+        let reg = Registry::load(FIXTURE)?;
+        let genesis = State::genesis(&reg);
+        let first = serde_json::from_slice(include_bytes!("../../../fixtures/handoff/1.json"))?;
+        let second = serde_json::from_slice(include_bytes!("../../../fixtures/handoff/2.json"))?;
+        let received = genesis.validate(&reg, &first)?;
+        assert_eq!(
+            received.tip,
+            "d43a0679e2d408c769360d976dd64ddbabf7984609dfe433b97c30754ba3be80"
+        );
+        assert_eq!(received.deposit()?.0, 4_999_990_000);
+        let paid = received.validate(&reg, &second)?;
+        assert_eq!(
+            paid.tip,
+            "2c075d4659792eb9742253dd185c812c0320f63f471b204d558c89436dbf4f52"
+        );
+        assert_eq!(paid.timestamp - received.timestamp, 25);
+        assert_eq!((paid.claims, paid.nullifiers), (1, 4));
+        assert_eq!(
+            (paid.reserve, paid.transparent, paid.rewards),
+            (5_000_000_000, 4_999_980_000, 416_686_666)
+        );
+        assert!(paid.deposit().is_err());
+        println!("Validated A's deposit and B's withdrawal at {}", paid.tip);
         Ok(())
     }
 

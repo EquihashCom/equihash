@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Let separate EQ21 regtest processes mine a Bitcoin claim into Ironwood and spend the recovered note. Include public blocks and a replay test. The zebrad networks are unchanged."
+time: 2027-01-01T19:06:00Z

@@ -2,6 +2,7 @@
 //! No public RPC, wallet import, real network addresses or parent submission.
 #![forbid(unsafe_code)]
 mod chain;
+mod handoff;
 
 use chain::{payment, Action, Block, State, MAX_FRAME, MAX_HEIGHT};
 use eq21_regtest::{Registry, FIXTURE};
@@ -19,7 +20,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const MAGIC: &[u8; 8] = b"EQ21LAB2";
 const TIMEOUT: Duration = Duration::from_secs(10);
-const USAGE: &str = "usage: eq21d produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
+const USAGE: &str = "usage: eq21d claim DIR | redeem DIR 127.0.0.1:PORT | produce DIR [--paced] | live DIR | mine DIR HEIGHT | status DIR | serve DIR | sync DIR 127.0.0.1:PORT [HEIGHT] | rollback DIR HEIGHT";
 
 fn ensure(ok: bool, message: &'static str) -> Result<()> {
     if ok {
@@ -257,6 +258,8 @@ fn run() -> Result<()> {
     let mut chain = Chain::open(Path::new(dir))?;
     match (command.as_str(), rest) {
         ("status", []) => (),
+        ("claim", []) => handoff::claim(&mut chain)?,
+        ("redeem", [peer]) => handoff::redeem(&mut chain, peer.parse()?)?,
         ("produce", []) => chain.produce(false, false)?,
         ("produce", [flag]) if flag == "--paced" => chain.produce(true, false)?,
         ("live", []) => chain.produce(true, true)?,
