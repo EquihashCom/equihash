@@ -50,6 +50,8 @@ The [Core fixture tool](../tools/bitcoin_history.py) regenerates the blocks with
 
 ## Archive and production boundary
 
+See [host preparation](host.md) for offline staging, disk checks, branch tests and independent UTXO comparisons.
+
 [archive.py](../tools/archive.py) builds a separate SQLite lookup index from a fully synchronized, unpruned local Bitcoin Core node. It records raw blocks, transaction occurrences, output scripts, inputs and current unspent outpoints. It accepts explicit chain, height and block hash parameters. Resume a partial import with the same target. A changed anchor or disconnected prefix stops the import. The [archive test](../tools/test_archive.py) covers regtest including the local CLI, interruption and resume. Mainnet scale and historical duplicate transaction IDs still need testing. This index never supplies trusted balances to consensus.
 
 The archive command takes an explicit node and target. For an already validated local Core node, choose a new database and use the same arguments for each batch. The example below indexes the first 100 blocks on an isolated regtest matching the saved prefix. Omit the limit to reach the target in one run.

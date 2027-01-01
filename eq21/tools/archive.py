@@ -6,12 +6,16 @@ and anchor on resume. A reorganization requires a different, freshly built file.
 """
 
 import argparse
+import base64
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
+import sys
 from contextlib import closing
 from decimal import Decimal
 
@@ -38,6 +42,43 @@ PRAGMA user_version=1;
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+READ_ONLY = frozenset({"getblock", "getblockhash", "getblockchaininfo", "getchainstates"})
+MAX_REPLY = 256 * 1024 * 1024
+
+
+class LocalCore:
+    """Reuse one loopback connection. Read the local cookie only for these methods."""
+
+    def __init__(self, datadir, chain, port):
+        require(chain in ("regtest", "main") and 1 <= port <= 65535, "Invalid Core endpoint")
+        self.cookie = datadir / ("regtest" if chain == "regtest" else "") / ".cookie"
+        self.connection = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
+        self.counter = 0
+
+    def close(self):
+        self.connection.close()
+
+    def __call__(self, method, *params):
+        require(method in READ_ONLY, "Archive RPC must be read-only")
+        self.counter += 1
+        body = json.dumps(dict(jsonrpc="2.0", id=self.counter, method=method, params=params))
+        with self.cookie.open("rb") as file:
+            cookie = file.read(1025).strip()
+        require(0 < len(cookie) <= 1024 and cookie.startswith(b"__cookie__:"),
+                "Expected a local Bitcoin Core RPC cookie")
+        headers = {"Content-Type": "application/json",
+                   "Authorization": "Basic " + base64.b64encode(cookie).decode("ascii")}
+        self.connection.request("POST", "/", body, headers)
+        with self.connection.getresponse() as response:
+            require(response.status == 200, f"HTTP {response.status} for {method}")
+            encoded = response.read(MAX_REPLY + 1)
+        require(len(encoded) <= MAX_REPLY, "Oversize Bitcoin Core response")
+        result = json.loads(encoded, parse_float=Decimal)
+        require(result.get("id") == self.counter and "result" in result and not result.get("error"),
+                f"Unexpected response to {method}")
+        return result["result"]
 
 
 def check_target(rpc, chain, height, anchor):
@@ -108,11 +149,19 @@ def append(db, rpc, chain, h, previous):
     return block_hash
 
 
-def archive(rpc, path, chain, height, anchor, limit=None):
+def archive(rpc, path, chain, height, anchor, limit=None, *, reserve_bytes=0, progress=None):
     require(chain in ("main", "regtest") and 0 <= height < 2**31
             and (limit is None or limit > 0), "Invalid chain or range")
     require(len(anchor) == 64 and bytes.fromhex(anchor).hex() == anchor, "Invalid anchor")
+    require(reserve_bytes >= 0, "Invalid free space reserve")
+
+    def space_check():
+        if reserve_bytes:
+            require(shutil.disk_usage(Path(path).resolve().parent).free >= reserve_bytes,
+                    "Archive free space below configured reserve")
+
     check_target(rpc, chain, height, anchor)
+    space_check()
     with closing(sqlite3.connect(path, timeout=5)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         if not db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
@@ -131,9 +180,13 @@ def archive(rpc, path, chain, height, anchor, limit=None):
             with db:
                 stop = min(first + 100, end)
                 for h in range(first, stop):
+                    space_check()
                     previous = append(db, rpc, chain, h, previous)
+                space_check()
                 require(rpc("getblockhash", stop - 1) == previous and
                         rpc("getblockhash", height) == anchor, "Chain changed during import")
+            if progress:
+                progress(dict(height=stop - 1, tip=previous, bytes=Path(path).stat().st_size))
         return dict(height=end - 1, tip=previous, added=end - start, complete=end == height + 1)
 
 
@@ -149,7 +202,11 @@ def provenance(db, txid, height, n):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bitcoin-cli", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--bitcoin-cli", type=Path)
+    mode.add_argument("--local-http", action="store_true", help="Reuse a loopback RPC connection")
+    parser.add_argument("--min-free-gib", type=int, default=0, help="Pause before exhausting disk")
+    parser.add_argument("--progress", action="store_true", help="Report commits to stderr")
     parser.add_argument("--datadir", type=Path, required=True)
     parser.add_argument("--chain", choices=("main", "regtest"), required=True)
     parser.add_argument("--rpcport", type=int)
@@ -160,19 +217,32 @@ def main():
     args = parser.parse_args()
     port = args.rpcport if args.rpcport is not None else (8332 if args.chain == "main" else 18443)
     require(1 <= port <= 65535, "Invalid RPC port")
+
+    def build(rpc):
+        def report(state):
+            print(json.dumps(state, sort_keys=True), file=sys.stderr, flush=True)
+        result = archive(rpc, args.db, args.chain, args.height, args.anchor, args.limit,
+                         reserve_bytes=args.min_free_gib * 2**30,
+                         progress=report if args.progress else None)
+        print(json.dumps(result))
+
+    if args.local_http:
+        with closing(LocalCore(args.datadir.resolve(strict=True), args.chain, port)) as rpc:
+            build(rpc)
+        return
     cli = [args.bitcoin_cli.resolve(strict=True), f"-datadir={args.datadir.resolve(strict=True)}",
            f"-chain={args.chain}", f"-conf={os.devnull}", "-rpcconnect=127.0.0.1",
            f"-rpcport={port}", "-rpcclienttimeout=60"]
 
     def read(method, *params):
-        require(method in ("getblock", "getblockhash", "getblockchaininfo", "getchainstates"),
+        require(method in READ_ONLY,
                 "Archive RPC must be read-only")
         raw = subprocess.check_output([*cli, method, *map(str, params)], timeout=65, text=True)
         if method == "getblockhash" or (method == "getblock" and params[-1] == 0):
             return raw.strip()
         return json.loads(raw, parse_float=Decimal)
 
-    print(json.dumps(archive(read, args.db, args.chain, args.height, args.anchor, args.limit)))
+    build(read)
 
 
 if __name__ == "__main__":

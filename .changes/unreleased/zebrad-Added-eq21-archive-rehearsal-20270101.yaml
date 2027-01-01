@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Prepare an isolated Bitcoin Core reader, resume EQ21 history indexing with a disk reserve and compare every inherited output with a separate Core dump. Test competing Bitcoin branches without changing Wolf networks."
+time: 2027-01-01T20:41:00Z

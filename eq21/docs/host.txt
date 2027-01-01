@@ -1,0 +1,34 @@
+EQ21 Bitcoin archive host rehearsal, 1 January 2027 UTC
+Base f8772c2. macOS arm64 with rustc 1.93.1 and Bitcoin Core 32.1.
+All chains offline. Main configuration tested at genesis only.
+Linux package hashes verified. Neither Linux architecture executed locally.
+No live archive sync, production fork point or EQ21 network activation.
+
+Bitcoin Core 32.1 release archive SHA-256 values compared with SHA256SUMS
+7ed37c7373eb6aa3e3f72842596a1afeba1b223717033cade9842b25773e1922  bitcoin-32.1-aarch64-linux-gnu.tar.gz
+cd3dcdacb4ff861e862b2d7df4786ecef66472e2468dca1673a70dd761e064e7  bitcoin-32.1-arm64-apple-darwin.tar.gz
+61545c17c3120fb7412f896d248b11993af04ec8817aad3649c55b2afb044963  bitcoin-32.1-x86_64-linux-gnu.tar.gz
+
+Empty Cargo cache with 131 locked vendor directories
+cargo build --release --locked --offline --bin eq21d
+PASS release binary replayed Bitcoin regtest through height 102, 10000000000 atomic units
+
+tools/qualify_host.sh CORE_TARBALL CORE_BIN CONVERTER EQ21D
+PASS four preflight tests including shared storage and mocked Linux checks
+PASS package pin, host check and existing-directory refusal
+PASS inactive networking, Core cookie method restrictions and client allowlist
+PASS disk reserve before import and mid-batch rollback at 40 committed blocks
+PASS restarted importer reached H102 with identical Bitcoin tip
+PASS offline main configuration, genesis only, incomplete import refused
+PASS read-only bitcoin-cli archive transport on isolated regtest
+PASS wrong anchor and conflicting resume rejected
+PASS interrupted batch rolled back, import resumed, second run added nothing
+PASS 103 raw blocks, three UTXOs match Core, H102 output traces to H1
+PASS {"chain": "regtest", "count": 3, "height": 102, "sha256": "03006a095ba7a52b7f7f657180a35632c62df3ec1b0109a8e6f1710fe9377aa7", "templates": {"p2wpkh": {"count": 3, "immature_coinbase_count": 1, "immature_coinbase_sats": 5000010000, "sats": 10000000000}}, "tip": "27fe528ee6aa17b7206ad5ce73585f7cbcdbe4659b423d90db2657e10cdbf1e6", "total_sats": 10000000000}
+PASS offsetting values and other mismatches rejected, indexed digest unchanged
+PASS Bitcoin spent H102:0 and reached H104, EQ21 ledger and both H103 spends unchanged
+PASS higher-work H103-H105 Bitcoin branch restored the outpoint, EQ21 unchanged
+PASS higher-work H101-H106 Bitcoin branch rejected on resume, archived separately
+PASS EQ21 rejected valid Bitcoin prefix 271cc682e03f24fda49bd7cda7aa13ea3c739a31778a51cc74cfecb75f1ab7d9 with same transfer
+PASS anchored EQ21 H104 remained edfe4ccf555e5545e35994b9b38c29dde9227a52613e1850dca8dbf49d6e45d1
+PASS EQ21 archive host rehearsal

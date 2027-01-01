@@ -25,6 +25,14 @@ The test covers one regtest fork point, P2WPKH inputs and two new blocks.
 The inherited Wolf daemon still needs an EQ21 network profile. The older
 snapshot and claim tests below remain for regression coverage.
 
+## Prepare a Bitcoin history host
+
+[Run the offline server rehearsal](eq21/docs/host.md) to check storage, stage
+a walletless Core reader and test interrupted indexing. The [reconciliation
+tool](eq21/tools/reconcile.py) compares individual outputs against a separate
+Bitcoin Core dump. [Local results](eq21/docs/host.txt) include Bitcoin
+reorganizations on both sides of the fork.
+
 ## Earlier merged mining test with local Zcash nodes
 
 Two `eq21d` processes mined a claim and an Ironwood withdrawal. A stock Zebra
