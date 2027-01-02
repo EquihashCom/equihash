@@ -10,6 +10,8 @@ Start with the [Bitcoin history fork](docs/history.md). Run `cargo test --releas
 
 For an external Equihash miner, run the [two-block ASIC trial](docs/asic.md). Only the ASIC searches for solutions.
 
+See the [Bitcoin history preview and public Testnet hardware trial](docs/testnet-hardware.md) for the separate parent-only checks.
+
 ## Legacy regression suite
 
 From this directory, after installing the [prerequisites](docs/testing.md), run the following.

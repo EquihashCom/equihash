@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Preview Bitcoin mainnet history through height 170 and prepare a separate one-block Zcash Testnet hardware trial with a Bitcoin reference."
+time: 2027-01-02T13:12:00Z
