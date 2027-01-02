@@ -31,3 +31,45 @@ The broker expects a dedicated, synced Zebra Testnet node on loopback with authe
 3. Only a full parent-target solution is submitted. There is no easier share accounting or 25-second guarantee. Preserve the candidate before submission. If a pending record remains, reconcile the exact block hash with Zebra before any further action. An accepted record ends the one-block trial.
 
 Run the offline broker and wire tests with `python3 -IB tools/test_testnet_probe.py`. They simulate RPC and reuse a saved private vector. A passing test suite supplies no evidence of a public block. The [private two-block test](asic.md) and [merged mining plan](mining.md) are separate.
+
+## Monitor the snapshot trial
+
+From the repository root on the miner's network, use the configured SSH alias.
+The first command reads service status, recent node progress and archive file
+positions. The optional history file keeps only the host alias, timestamps and
+numeric samples on the local computer. Use a separate file per VPS.
+
+```sh
+mkdir -p eq21/.local
+python3 -IB eq21/tools/sync_progress.py --ssh-host "$SSH_HOST" --history eq21/.local/progress.json
+python3 -IB eq21/tools/check_testnet_probe.py --ssh-host "$SSH_HOST" --ip "$POOL_IP"
+```
+
+The [observer](../tools/sync_progress.py) estimates a single stage from up to
+an hour of monotone samples. The Bitcoin count comes from Core's periodic
+log lines. Loading is followed by digest verification. The Zcash compressed
+archive is followed by checksum verification, extraction, offline checkpoint
+verification and live catch-up. A memory guard may stop the redundant observer
+while the archive keeps downloading. An active recovery service is required
+for the monitor to classify that specific exit as expected.
+
+The [range downloader](../tools/resume_ztest.py) handles the second part of
+an existing private Testnet download. Run it only under the single designated
+downloader account after the old writer has stopped. The wrapper must first
+authenticate the manifest and check the pinned SHA-256 after download before
+renaming or extracting the file. The helper validates the HTTP byte range and
+length before each append and writes 2 MiB at a time. It never promotes a file.
+
+The readiness check requires the public Stratum notification to match all
+148 bytes obtained independently from the server's local broker over SSH.
+These comprise the job identifier, target and 108-byte header input. A job
+rotation triggers one retry. Neither the monitor nor the checker submits a
+share. Only a successful check with a matching job qualifies the hardware test.
+
+Run the offline checks from the repository root.
+
+```sh
+python3 -IB eq21/tools/test_resume_ztest.py
+python3 -IB eq21/tools/test_sync_progress.py
+python3 -IB eq21/tools/test_testnet_probe.py
+```

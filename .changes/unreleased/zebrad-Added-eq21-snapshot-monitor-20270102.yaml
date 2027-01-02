@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Monitor Bitcoin and Zcash snapshot progress, resume Testnet downloads in larger writes and verify the exact public Z15 job against the local broker."
+time: 2027-01-02T14:13:00Z

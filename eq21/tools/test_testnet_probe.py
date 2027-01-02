@@ -138,11 +138,50 @@ class Probe(unittest.TestCase):
                 with patch.object(client.socket, "create_connection", return_value=a), \
                         patch.object(client.time, "time", return_value=self.now):
                     if tip == self.tip:
-                        client.handshake("offline", tip)
+                        self.assertEqual(client.handshake("offline", tip), job)
                     else:
                         with self.assertRaisesRegex(ValueError, "previous block"):
                             client.handshake("offline", tip)
                 task.result(timeout=5)
+
+
+    def test_exact_broker_job_required(self):
+        job, _ = probe.make_job(self.rpc, self.now)
+        state = dict(reference=probe.BTC, tip=self.tip, height=4_803_004)
+        response = json.dumps(state) + "\n" + job.hex() + "\n"
+        with patch.object(client, "handshake", return_value=job):
+            self.assertEqual(client.confirm("offline", response), 4_803_005)
+            with self.assertRaisesRegex(ValueError, "invalid broker response"):
+                client.confirm("offline", response[:-4])
+        for offset in [0, 8, 40, 44, 76, 108, 140, 144]:
+            changed = bytearray(job)
+            changed[offset] ^= 1
+            with patch.object(client, "handshake", return_value=bytes(changed)):
+                self.assertIsNone(client.confirm("offline", response))
+
+    def test_incomplete_frames(self):
+        for frame in [b'{}', b'[]\n', b' ' * 4094 + b'{}\n']:
+            with self.assertRaises(ValueError):
+                client.receive(io.BytesIO(frame))
+
+    def test_rotating_jobs_retry_only_once(self):
+        ok = client.subprocess.CompletedProcess([], 0, stdout="stub")
+        with patch.object(client.subprocess, "run", return_value=ok) as status, \
+                patch.object(client, "confirm", side_effect=[client.TipChanged(), None]), \
+                patch("sys.argv", ["check", "--ssh-host", "unused", "--ip", "unused"]), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(client.main(), 2)
+            self.assertEqual(status.call_count, 2)
+            self.assertNotIn("PASS", output.getvalue())
+
+    def test_pending_never_probes_public_port(self):
+        pending = client.subprocess.CompletedProcess([], 2, stdout="Waiting for qualified Testnet job")
+        with patch.object(client.subprocess, "run", return_value=pending), \
+                patch.object(client, "handshake") as request, \
+                patch("sys.argv", ["check", "--ssh-host", "unused", "--ip", "unused"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(client.main(), 2)
+            request.assert_not_called()
 
 
 if __name__ == "__main__":
