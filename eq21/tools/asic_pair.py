@@ -127,6 +127,13 @@ class Pair:
     def height(self):
         return 103 + len(self.accepted)
 
+    @property
+    def done(self):
+        return self.height > 104
+
+    def solved(self, work):
+        return dict(fixture(self.height), work=work.hex())
+
     def prepare(self, now):
         prev = self.accepted[0] if self.accepted else None
         if prev:
@@ -246,7 +253,7 @@ def session(sock, pair, *, prefix, target=SHARE, clock=time.time):
     last = None
     job = work = None
     fixed_target = dict(id=None, method="mining.set_target", params=[f"{target:064x}"])
-    while pair.height <= 104:
+    while not pair.done:
         if authorized and (work is None or time.monotonic() >= expires):
             job = secrets.token_hex(8)
             work = pair.prepare(int(clock()))
@@ -315,7 +322,7 @@ def session(sock, pair, *, prefix, target=SHARE, clock=time.time):
             if code:
                 reply(False, code)
                 continue
-            if not pair.validate(dict(fixture(pair.height), work=solved.hex())):
+            if not pair.validate(pair.solved(solved)):
                 reply(False, 20)
                 continue
             last = p
@@ -337,7 +344,7 @@ def serve(pair, bind, allow, port):
     check(address.is_loopback == client.is_loopback, "invalid scope")
     with socket.create_server((str(address), port), backlog=4) as listener:
         print(f"ready {SCOPE} port={port} next={pair.height} target={SHARE:064x}", flush=True)
-        while pair.height <= 104:
+        while not pair.done:
             sock, peer = listener.accept()
             with sock:
                 if peer[0] != str(client):

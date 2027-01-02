@@ -1,6 +1,6 @@
 //! Isolated EQ21 proof-of-work library. No RPC or wallet access.
 //!
-//! The caller must validate the claim and commit the child reward in "candidate".
+//! The caller must validate the payment and commit the child reward in "candidate".
 //! The legacy fixture and the separate merged profile use distinct work formats.
 //! It does not validate live Zcash proposals, rewards, chain state or EQ21 consensus.
 #![forbid(unsafe_code)]
@@ -23,6 +23,11 @@ const CHILD_BITS: u32 = 0x203f_ffff;
 const MAX_NONCES: u64 = 32;
 const LIMIT: Duration = Duration::from_secs(60);
 static SOLVER: Mutex<()> = Mutex::new(());
+
+// Solver tests may run in parallel. Serialize only those tests while keeping
+// the non-blocking policy for actual job submission.
+#[cfg(test)]
+static SOLVER_TEST: Mutex<()> = Mutex::new(());
 
 // Both fixed fixtures use exponent 32. Never derive difficulty from the witness.
 fn fixture_target(bits: u32) -> Result<Target, String> {
@@ -302,6 +307,7 @@ mod tests {
 
     #[test]
     fn solve_and_reject_mismatched_work() {
+        let _guard = SOLVER_TEST.lock().unwrap();
         let candidate = [0x21; 32];
         let bytes = mine(candidate).unwrap();
         verify(candidate, &bytes).unwrap();

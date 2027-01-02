@@ -1,10 +1,11 @@
 //! Local Bitcoin-prefix node. The receiving peer starts with an empty
 //! directory and reconstructs the Bitcoin outputs before accepting EQ21.
 mod ledger;
+mod session;
 
 use super::{ensure, parent, Chain, Result, MAX_FRAME, TIMEOUT};
 use eq21_ironwood::Receiver;
-use ledger::{Block, Ledger, H};
+use ledger::{Action, Block, Ledger, H};
 use snapshot_supply::TARGET_SECONDS;
 use std::{
     fs::{self, File},
@@ -15,8 +16,8 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"EQ21BTC1";
-const SYNC: &[u8; 8] = b"EQ21HST1";
-const USAGE:&str="usage: eq21d fork-init DIR HISTORY | fork-send DIR JOB | fork-redeem DIR PEER JOB | fork-serve DIR | fork-sync DIR PEER | fork-status DIR | fork-trace DIR TXID:VOUT | fork-probe DIR";
+const SYNC: &[u8; 8] = b"EQ21HST2";
+const USAGE:&str="usage: eq21d fork-init DIR HISTORY | fork-send DIR JOB | fork-redeem DIR PEER JOB | fork-serve DIR | fork-sync DIR PEER | fork-session DIR | fork-status DIR | fork-trace DIR TXID:VOUT | fork-probe DIR | fork-work DIR JOB [ACTION] | fork-solve DIR JOB [ACTION] | fork-check DIR BLOCK | fork-append DIR BLOCK";
 const ARCHIVE: &str = "bitcoin-history.hex";
 const LIMIT: usize = 256_000;
 
@@ -97,14 +98,66 @@ fn fresh(dir: &Path) -> Result<()> {
 }
 
 fn load(dir: &Path) -> Result<Ledger> {
-    let mut ledger = Ledger::start(&read(&dir.join(ARCHIVE), LIMIT)?)?;
-    for h in [H + 1, H + 2] {
-        let path = dir.join(format!("{h}.json"));
-        if path.try_exists()? {
-            ledger = ledger.apply(&serde_json::from_slice(&read(&path, MAX_FRAME)?)?)?;
+    let mut ledger = if dir.join("snapshot.dat").try_exists()? {
+        ensure(!dir.join(ARCHIVE).try_exists()?, "ambiguous Bitcoin input")?;
+        let wanted = read(&dir.join("inputs.txt"), 4096 * 80)?;
+        let mut inputs = std::collections::BTreeSet::new();
+        for op in std::str::from_utf8(&wanted)?.lines() {
+            ensure(
+                inputs.insert(op.parse()?) && inputs.len() <= 4096,
+                "duplicate or excessive selection",
+            )?;
+        }
+        let file = File::open(dir.join("snapshot.dat"))?;
+        ensure(file.metadata()?.is_file(), "regular snapshot required")?;
+        Ledger::from_snapshot(file, &inputs)?
+    } else {
+        Ledger::start(&read(&dir.join(ARCHIVE), LIMIT)?)?
+    };
+    let mut last = ledger.height;
+    for item in fs::read_dir(dir)? {
+        let name = item?.file_name();
+        if let Some(stem) = name.to_str().and_then(|x| x.strip_suffix(".json")) {
+            let h: u32 = stem.parse()?;
+            ensure(
+                h > ledger.height && h.to_string() == stem,
+                "invalid block name",
+            )?;
+            last = last.max(h);
         }
     }
+    for h in ledger.height + 1..=last {
+        let path = dir.join(format!("{h}.json"));
+        ledger = ledger.apply(&serde_json::from_slice(&read(&path, MAX_FRAME)?)?)?;
+    }
     Ok(ledger)
+}
+
+fn work(state: &Ledger, job: &Path, action: Action, solve: bool) -> Result<serde_json::Value> {
+    let mut block = state.candidate(action)?;
+    state.validate_candidate(&block)?;
+    let candidate = block.id(state.domain)?;
+    let make = if solve { parent::mine } else { parent::prepare };
+    block.work = hex::encode(make(
+        job,
+        candidate,
+        block.height - state.base,
+        state.parent,
+    )?);
+    ensure(
+        serde_json::to_vec(&block)?.len() <= MAX_FRAME,
+        "oversized block",
+    )?;
+    Ok(serde_json::json!({"candidate":hex::encode(candidate),"block":block}))
+}
+
+fn check_block(dir: &Path, state: &Ledger, data: &[u8], append: bool) -> Result<Ledger> {
+    ensure(data.len() <= MAX_FRAME, "oversized block")?;
+    let next = state.apply(&serde_json::from_slice(data)?)?;
+    if append {
+        install(dir, &format!("{}.json", next.height), data, None)?;
+    }
+    Ok(next)
 }
 
 fn accept(magic: &[u8; 8]) -> Result<TcpStream> {
@@ -129,10 +182,14 @@ fn accept(magic: &[u8; 8]) -> Result<TcpStream> {
 
 fn serve(dir: &Path) -> Result<Ledger> {
     let state = load(dir)?;
-    ensure(state.height == H + 2, "history incomplete")?;
+    ensure(
+        state.base == H,
+        "peer sync requires the Bitcoin history fixture",
+    )?;
     let mut peer = accept(SYNC)?;
     Chain::send(&mut peer, &read(&dir.join(ARCHIVE), LIMIT)?)?;
-    for h in [H + 1, H + 2] {
+    peer.write_all(&state.height.to_be_bytes())?;
+    for h in H + 1..=state.height {
         Chain::send(&mut peer, &read(&dir.join(format!("{h}.json")), MAX_FRAME)?)?;
     }
     peer.write_all(&hex::decode(&state.tip)?)?;
@@ -176,7 +233,14 @@ fn download(dir: &Path, addr: SocketAddr, job: Option<&Path>) -> Result<Ledger> 
         let block = state.mine(state.withdraw(wallet)?, job)?;
         exchange(dir, &mut state, &mut peer, Some((block, at)))?;
     } else {
-        for _ in 0..2 {
+        let mut height = [0; 4];
+        peer.read_exact(&mut height)?;
+        let stop = u32::from_be_bytes(height);
+        ensure(
+            (H..=H + 100_000).contains(&stop),
+            "peer history outside sync limit",
+        )?;
+        for _ in H + 1..=stop {
             exchange(dir, &mut state, &mut peer, None)?;
         }
     }
@@ -198,10 +262,28 @@ pub(super) fn run(command: &str, dir: &Path, args: &[String]) -> Result<()> {
             install(dir, ARCHIVE, &data, None)?;
             ledger
         }
+        ("fork-check" | "fork-append", [file]) => check_block(
+            dir,
+            &load(dir)?,
+            &read(Path::new(file), MAX_FRAME)?,
+            command == "fork-append",
+        )?,
+        ("fork-work" | "fork-solve", [job, files @ ..]) if files.len() <= 1 => {
+            let action = match files.first() {
+                None => Action::Empty {},
+                Some(file) => serde_json::from_slice(&read(Path::new(file), MAX_FRAME)?)?,
+            };
+            println!(
+                "{}",
+                work(&load(dir)?, Path::new(job), action, command == "fork-solve")?
+            );
+            return Ok(());
+        }
         ("fork-send", [job]) => send(dir, Path::new(job))?,
         ("fork-redeem", [peer, job]) => download(dir, peer.parse()?, Some(Path::new(job)))?,
         ("fork-serve", []) => serve(dir)?,
         ("fork-sync", [peer]) => download(dir, peer.parse()?, None)?,
+        ("fork-session", []) => return session::serve(dir),
         ("fork-status", []) => load(dir)?,
         ("fork-trace", [op]) => {
             println!("{}", load(dir)?.trace(op.parse()?)?);

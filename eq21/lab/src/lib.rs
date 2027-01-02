@@ -1,6 +1,7 @@
 //! Isolated EQ21 regtest experiments. The history path and legacy snapshot are separate.
 pub mod direct;
 pub mod history;
+pub mod snapshot;
 use bitcoin::{
     hashes::{sha256, Hash},
     secp256k1::{Secp256k1, SecretKey},

@@ -1,4 +1,4 @@
-//! A bounded Bitcoin regtest prefix followed by two EQ21 blocks.
+//! Direct-spend experiments using a Bitcoin prefix or a verified snapshot.
 //! Transparent inputs always resolve against reconstructed unspent outputs.
 use super::{ensure, parent, Result};
 use bitcoin::{Amount, OutPoint, ScriptBuf, TxOut};
@@ -7,7 +7,7 @@ use eq21_regtest::{
     digest,
     direct::{sign_example, Payment, Spend},
     history::{self, Coin},
-    test_destination, Id,
+    snapshot, test_destination, Id,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,9 +22,9 @@ fn domain() -> Id {
     digest(format!("EQ21/regtest/history/v1/{H}/{ANCHOR}").as_bytes())
 }
 
-fn hash(tag: &[u8], data: impl Serialize) -> Result<Id> {
+fn hash(domain: Id, tag: &[u8], data: impl Serialize) -> Result<Id> {
     let mut input = tag.to_vec();
-    input.extend(domain());
+    input.extend(domain);
     input.extend(serde_json::to_vec(&data)?);
     Ok(digest(&input))
 }
@@ -49,6 +49,23 @@ fn output(amount: u64, script: &str) -> Result<TxOut> {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "lowercase")]
 pub enum Action {
+    Empty {},
+    Send {
+        send: Spend,
+        amount: u64,
+        destination: String,
+    },
+    Shield {
+        shield: Spend,
+        deposit: u64,
+        bundle: String,
+    },
+    Exit {
+        note: String,
+        amount: u64,
+        destination: String,
+        bundle: String,
+    },
     Split {
         send: Spend,
         amount: u64,
@@ -77,8 +94,9 @@ pub struct Block {
 }
 
 impl Block {
-    fn id(&self) -> Result<Id> {
+    pub fn id(&self, domain: Id) -> Result<Id> {
         hash(
+            domain,
             b"EQ21/history/block/v1\0",
             (
                 self.height,
@@ -111,13 +129,17 @@ pub struct Ledger {
     pub tip: String,
     time: u32,
     pub parent: Id,
-    inherited: OutPoint,
+    inherited: Option<OutPoint>,
+    pub base: u32,
+    anchor: &'static str,
+    pub domain: Id,
+    reserved: u64,
     initial: u64,
     coins: BTreeMap<OutPoint, Coin>,
     records: BTreeMap<OutPoint, Value>,
     spent: BTreeMap<OutPoint, Value>,
     nullifiers: BTreeSet<Id>,
-    deposit: Option<(u64, Vec<u8>)>,
+    deposits: BTreeMap<String, (u64, Vec<u8>)>,
     issued: u64,
     rewards: u64,
 }
@@ -172,13 +194,74 @@ impl Ledger {
             tip: btc.tip,
             time: btc.time,
             parent: parent::genesis(),
-            inherited: OutPoint::new(tx.compute_txid(), 0),
+            inherited: Some(OutPoint::new(tx.compute_txid(), 0)),
+            base: H,
+            anchor: ANCHOR,
+            domain: domain(),
+            reserved: 0,
             initial,
             coins: btc.utxos,
             records,
             spent,
             nullifiers: BTreeSet::new(),
-            deposit: None,
+            deposits: BTreeMap::new(),
+            issued: 0,
+            rewards: 0,
+        })
+    }
+
+    pub fn from_snapshot(reader: impl std::io::Read, wanted: &BTreeSet<OutPoint>) -> Result<Self> {
+        let (initial, coins) = snapshot::select(reader, wanted)?;
+        ensure(
+            coins.len() == wanted.len(),
+            "requested Bitcoin output absent",
+        )?;
+        Self::from_selection(initial, coins)
+    }
+
+    // Only reached after authentication of the complete input, including
+    // every output that will remain outside this validator's working set.
+    fn from_selection(initial: u64, coins: BTreeMap<OutPoint, Coin>) -> Result<Self> {
+        let base = snapshot::HEIGHT;
+        let anchor = snapshot::TIP;
+        lifetime_bound(base, initial)?;
+        let reserved = initial
+            .checked_sub(sum(&coins)?)
+            .ok_or("wrong selected total")?;
+        let domain = digest(format!("EQ21/snapshot-lab/v1/{base}/{anchor}").as_bytes());
+        let mut records = BTreeMap::new();
+        for (op, c) in &coins {
+            records.insert(
+                *op,
+                json!({"chain":"bitcoin","height":c.height,"snapshot":anchor,
+                "outpoint":op.to_string(),"value":c.output.value.to_sat(),
+                "script":hex::encode(c.output.script_pubkey.as_bytes()),"coinbase":c.coinbase}),
+            );
+        }
+        // Raw getblockheader at the authenticated Bitcoin checkpoint.
+        let header: bitcoin::block::Header = bitcoin::consensus::deserialize(&hex::decode(
+          "00400220ebdea44198f5b353606b02ed21c5a5e6f75ae648ec60000000000000000000009df7486fca4bc7c3a52a83baf35137fa37a5e88b183157ec62ca35259e36189ee771966ac13c02177e7e50b2"
+        )?)?;
+        ensure(
+            header.block_hash().to_string() == anchor,
+            "wrong snapshot header",
+        )?;
+        Ok(Self {
+            height: base,
+            base,
+            anchor,
+            tip: anchor.to_owned(),
+            time: header.time,
+            parent: parent::genesis(),
+            domain,
+            inherited: None,
+            initial,
+            reserved,
+            coins,
+            records,
+            spent: BTreeMap::new(),
+            nullifiers: BTreeSet::new(),
+            deposits: BTreeMap::new(),
             issued: 0,
             rewards: 0,
         })
@@ -196,30 +279,48 @@ impl Ledger {
         for op in self.coins.keys() {
             utxos.push(self.trace(*op)?);
         }
+        let mut summary = self.summary()?;
+        summary["utxos"] = json!(utxos);
+        summary["notes"] = json!(self.deposits.keys().collect::<Vec<_>>());
+        Ok(summary)
+    }
+
+    pub fn summary(&self) -> Result<Value> {
         Ok(
             json!({"height":self.height,"tip":self.tip,"timestamp":self.time,"parent_tip":display(self.parent),
-            "bitcoin_tip":ANCHOR,"bitcoin_blocks":H+1,"initial":self.initial,"transparent":sum(&self.coins)?,
+            "bitcoin_tip":self.anchor,"bitcoin_blocks":if self.inherited.is_some(){H+1}else{0},
+            "base":self.base,"domain":hex::encode(self.domain),"reserved":self.reserved,
+            "note_count":self.deposits.len(),
+            "initial":self.initial,"transparent":self.transparent()?,
             "shielded":self.shielded(),"nullifiers":self.nullifiers.len(),"rewards":self.rewards,
-            "issued":self.issued,"utxos":utxos}),
+            "issued":self.issued,"tracked_outputs":self.coins.len()}),
         )
     }
 
     fn shielded(&self) -> u64 {
-        self.deposit.as_ref().map_or(0, |d| d.0)
+        // Only accepted states reach this method, after the checked aggregate.
+        self.deposits.values().map(|d| d.0).sum()
+    }
+
+    fn transparent(&self) -> Result<u64> {
+        self.reserved
+            .checked_add(sum(&self.coins)?)
+            .ok_or_else(|| "transparent overflow".into())
     }
 
     fn spendable(&self, op: OutPoint) -> Result<&TxOut> {
         let coin = self.coins.get(&op).ok_or("missing or spent input")?;
         ensure(
             !coin.coinbase
-                || self.height + 1 >= coin.height.checked_add(100).ok_or("maturity overflow")?,
+                || self.height.checked_add(1).ok_or("height overflow")?
+                    >= coin.height.checked_add(100).ok_or("maturity overflow")?,
             "immature coinbase",
         )?;
         Ok(&coin.output)
     }
 
     pub fn pay(&self, address: &[u8; 43]) -> Result<Action> {
-        let prev = self.inherited;
+        let prev = self.inherited.ok_or("requires history fixture")?;
         let other = OutPoint::new(prev.txid, 1);
         let a = self.spendable(prev)?;
         let b = self.spendable(other)?;
@@ -256,7 +357,8 @@ impl Ledger {
     }
 
     pub fn withdraw(&self, receiver: Receiver) -> Result<Action> {
-        let (amount, bundle) = self.deposit.as_ref().ok_or("no note")?;
+        ensure(self.deposits.len() == 1, "expected one note")?;
+        let (amount, bundle) = self.deposits.values().next().ok_or("no note")?;
         let dest = test_destination(2);
         let receipt = receiver.withdraw(bundle, *amount, FEE, dest.as_bytes())?;
         Ok(Action::Withdraw {
@@ -267,10 +369,11 @@ impl Ledger {
     }
 
     pub fn candidate(&self, action: Action) -> Result<Block> {
-        let height = self.height + 1;
+        let height = self.height.checked_add(1).ok_or("height overflow")?;
         let fees = match action {
             Action::Split { .. } => 2 * FEE,
-            Action::Withdraw { .. } => FEE,
+            Action::Empty {} => 0,
+            _ => FEE,
         };
         Ok(Block {
             height,
@@ -280,7 +383,7 @@ impl Ledger {
                 .checked_add(u32::try_from(TARGET_SECONDS)?)
                 .ok_or("time overflow")?,
             action,
-            reward: child_subsidy(H, height - H) + fees,
+            reward: child_subsidy(self.base, height - self.base) + fees,
             miner: hex::encode(test_destination(4).as_bytes()),
             work: String::new(),
         })
@@ -290,8 +393,8 @@ impl Ledger {
         let mut block = self.candidate(action)?;
         block.work = hex::encode(parent::mine(
             job,
-            block.id()?,
-            block.height - H,
+            block.id(self.domain)?,
+            block.height - self.base,
             self.parent,
         )?);
         Ok(block)
@@ -308,7 +411,7 @@ impl Ledger {
         let op = OutPoint::new(display(id).parse()?, 0);
         ensure(!self.records.contains_key(&op), "duplicate output")?;
         let coinbase = kind == "reward";
-        self.records.insert(op,json!({"chain":"eq21","kind":kind,"height":b.height,"block":hex::encode(b.id()?),
+        self.records.insert(op,json!({"chain":"eq21","kind":kind,"height":b.height,"block":hex::encode(b.id(self.domain)?),
             "outpoint":op.to_string(),"value":out.value.to_sat(),"script":hex::encode(out.script_pubkey.as_bytes()),
             "coinbase":coinbase,"inputs":inputs}));
         self.coins.insert(
@@ -325,7 +428,7 @@ impl Ledger {
     fn consume(&mut self, s: &Spend, payment: Payment<'_>, id: Id, kind: &str) -> Result<()> {
         let op = s.input()?;
         let coin = self.spendable(op)?;
-        s.verify(domain(), coin, payment, FEE)?;
+        s.verify(self.domain, coin, payment, FEE)?;
         self.coins.remove(&op);
         self.spent.insert(
             op,
@@ -334,18 +437,60 @@ impl Ledger {
         Ok(())
     }
 
+    fn send(&mut self, b: &Block, send: &Spend, amount: u64, destination: &str) -> Result<()> {
+        let out = output(amount, destination)?;
+        let tx = hash(self.domain, b"EQ21/send/v1\0", (send, amount, destination))?;
+        self.consume(send, Payment::Transparent(&out), tx, "transparent")?;
+        self.create(b, tx, out, "transparent", &[send.input()?.to_string()])
+    }
+
+    fn shield(&mut self, shield: &Spend, deposit: u64, bundle: &str) -> Result<Vec<Id>> {
+        ensure(deposit > FEE, "deposit cannot cover withdrawal")?;
+        let bytes = hex::decode(bundle)?;
+        ensure(hex::encode(&bytes) == bundle, "noncanonical shield")?;
+        let verified = check_shield(&bytes, deposit)?;
+        let effects = verified.effects;
+        let tx = hash(self.domain, b"EQ21/shield/v1\0", (shield, deposit, effects))?;
+        self.consume(
+            shield,
+            Payment::Shield {
+                amount: deposit,
+                effects,
+            },
+            tx,
+            "shield",
+        )?;
+        ensure(
+            self.deposits
+                .insert(display(tx), (deposit, bytes))
+                .is_none(),
+            "duplicate note",
+        )?;
+        Ok(verified.nullifiers)
+    }
+
+    pub fn validate_candidate(&self, block: &Block) -> Result<()> {
+        self.transition(block, self.parent).map(|_| ())
+    }
+
     pub fn apply(&self, b: &Block) -> Result<Self> {
         ensure(
-            b.height == self.height + 1 && b.height <= H + 2 && b.previous == self.tip,
+            b.height.checked_sub(1) == Some(self.height) && b.previous == self.tip,
             "wrong fork parent or height",
         )?;
         ensure(
             b.timestamp.checked_sub(self.time) == Some(u32::try_from(TARGET_SECONDS)?),
             "invalid spacing",
         )?;
+        ensure(b.work.len() <= 3400, "oversize work")?;
         let work = hex::decode(&b.work)?;
         ensure(hex::encode(&work) == b.work, "noncanonical work")?;
-        let parent = eq21_miner::merged::verify(&work, b.id()?, b.height - H, self.parent)?;
+        let parent = eq21_miner::merged::verify(
+            &work,
+            b.id(self.domain)?,
+            b.height - self.base,
+            self.parent,
+        )?;
         self.transition(b, parent)
     }
 
@@ -354,6 +499,20 @@ impl Ledger {
     fn transition(&self, b: &Block, parent: Id) -> Result<Self> {
         let mut next = self.clone();
         let (fees, nfs) = match &b.action {
+            Action::Empty {} => (0, Vec::new()),
+            Action::Send {
+                send,
+                amount,
+                destination,
+            } => {
+                next.send(b, send, *amount, destination)?;
+                (FEE, Vec::new())
+            }
+            Action::Shield {
+                shield,
+                deposit,
+                bundle,
+            } => (FEE, next.shield(shield, *deposit, bundle)?),
             Action::Split {
                 send,
                 amount,
@@ -363,33 +522,27 @@ impl Ledger {
                 bundle,
             } => {
                 ensure(self.height == H, "deposit already processed")?;
-                let out = output(*amount, destination)?;
-                let tx = hash(b"EQ21/send/v1\0", (send, amount, destination))?;
-                next.consume(send, Payment::Transparent(&out), tx, "transparent")?;
-                next.create(b, tx, out, "transparent", &[send.input()?.to_string()])?;
-                let bytes = hex::decode(bundle)?;
-                ensure(hex::encode(&bytes) == *bundle, "noncanonical shield")?;
-                let verified = check_shield(&bytes, *deposit)?;
-                let effects = verified.effects;
-                let tx = hash(b"EQ21/shield/v1\0", (shield, deposit, effects))?;
-                next.consume(
-                    shield,
-                    Payment::Shield {
-                        amount: *deposit,
-                        effects,
-                    },
-                    tx,
-                    "shield",
-                )?;
-                next.deposit = Some((*deposit, bytes));
-                (2 * FEE, verified.nullifiers)
+                next.send(b, send, *amount, destination)?;
+                (2 * FEE, next.shield(shield, *deposit, bundle)?)
             }
             Action::Withdraw {
                 amount,
                 destination,
                 bundle,
+            }
+            | Action::Exit {
+                amount,
+                destination,
+                bundle,
+                ..
             } => {
-                let (deposit, shield) = self.deposit.as_ref().ok_or("missing shield")?;
+                let note = if let Action::Exit { note, .. } = &b.action {
+                    note
+                } else {
+                    ensure(self.deposits.len() == 1, "expected a single shield")?;
+                    self.deposits.keys().next().ok_or("missing shield")?
+                };
+                let (deposit, shield) = self.deposits.get(note).ok_or("unknown or spent note")?;
                 ensure(
                     amount.checked_add(FEE) == Some(*deposit),
                     "wrong withdrawal amount",
@@ -399,20 +552,21 @@ impl Ledger {
                 ensure(hex::encode(&bytes) == *bundle, "noncanonical withdrawal")?;
                 let verified =
                     check_spend(&bytes, shield, *deposit, FEE, out.script_pubkey.as_bytes())?;
-                let tx = hash(b"EQ21/exit/v1\0", verified.effects)?;
+                let tx = hash(self.domain, b"EQ21/exit/v1\0", verified.effects)?;
                 next.create(b, tx, out, "withdrawal", &[])?;
-                next.deposit = None;
+                next.deposits.remove(note);
                 (FEE, verified.nullifiers)
             }
         };
         for nf in nfs {
             ensure(next.nullifiers.insert(nf), "repeated nullifier")?;
         }
-        let subsidy = child_subsidy(H, b.height - H);
+        let subsidy = child_subsidy(self.base, b.height - self.base);
         ensure(b.reward == subsidy + fees, "wrong mining reward")?;
         next.create(
             b,
             hash(
+                self.domain,
                 b"EQ21/reward/v1\0",
                 (b.height, b.reward, &b.miner, &b.previous),
             )?,
@@ -428,16 +582,19 @@ impl Ledger {
             .issued
             .checked_add(subsidy)
             .ok_or("issuance overflow")?;
-        let total = sum(&next.coins)?
-            .checked_add(next.shielded())
-            .ok_or("total overflow")?;
+        let total = next
+            .deposits
+            .values()
+            .try_fold(next.transparent()?, |sum, d| {
+                sum.checked_add(d.0).ok_or("total overflow")
+            })?;
         ensure(
             Some(total) == self.initial.checked_add(next.issued) && total <= CAP,
             "supply mismatch",
         )?;
         next.height = b.height;
         next.time = b.timestamp;
-        next.tip = hex::encode(b.id()?);
+        next.tip = hex::encode(b.id(self.domain)?);
         next.parent = parent;
         Ok(next)
     }
@@ -458,7 +615,7 @@ mod tests {
     fn direct_spends_preserve_original_outpoints_and_history() -> Result<()> {
         let initial = Ledger::start(RAW)?;
         let (first, second) = pair()?;
-        let send = initial.inherited;
+        let send = initial.inherited.ok_or("missing fixture")?;
         let shield = OutPoint::new(send.txid, 1);
         assert_eq!(first.previous, ANCHOR);
         assert_eq!(first.height, H + 1);
@@ -564,3 +721,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "ledger_tests.rs"]
+mod additional_tests;

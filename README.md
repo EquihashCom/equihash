@@ -6,6 +6,14 @@ regtest from genesis and spends inherited outputs directly.
 
 **Isolated tests only.** No mainnet, sale, airdrop, public RPC or redemption for BTC. The Bitcoin test key is public. Never enter a seed or send funds. The inherited Wcash and Zcash binaries still target their original networks. Use the disposable configurations in the test scripts.
 
+## Continuous private mining
+
+The [continuous trial](eq21/docs/continuous.md) extends the fork past the first
+withdrawal. It adds a private Wolf jobs loop and a separate bounded reader for
+Bitcoin Core's height 965,000 snapshot. [Test evidence](eq21/docs/continuous.txt)
+includes three consecutive paired blocks on local nodes. Public Testnet mining
+and general Bitcoin script support remain open.
+
 ## Verify the Bitcoin fork
 
 The [history test](eq21/docs/history.md) keeps original Bitcoin blocks 0–102.
@@ -91,7 +99,7 @@ cargo fetch --locked
 ./tools/verify.sh --epoch --live
 ```
 
-The 25-second interval follows [Zcash’s target spacing](https://zips.z.cash/zip-0218). The default test uses a fixed clock, optional timed publication and synthetic parent jobs. The separate merged test submits two real blocks to local Zebra processes. EQ21 still lacks difficulty adjustment and a public pool. The node supports one deposit, one withdrawal and up to 24 blocks. It can disconnect blocks explicitly and rejects a conflicting peer history. Automatic fork choice and wallet recovery remain open.
+The 25-second interval follows [Zcash’s target spacing](https://zips.z.cash/zip-0218). The default test uses a fixed clock, optional timed publication and synthetic parent jobs. The separate merged test submits two real blocks to local Zebra processes. EQ21 still lacks difficulty adjustment and a public pool. The legacy claim exercise supports one deposit, one withdrawal and up to 24 blocks. It can disconnect blocks explicitly and rejects a conflicting peer history. Automatic fork choice and wallet recovery remain open.
 
 [Run log](eq21/docs/verification.txt) · [Commands and test coverage](eq21/docs/testing.md) · [Engineering plan](eq21/README.md) · [Mining](eq21/docs/mining.md) · [Claim rules](eq21/docs/claims.md)
 

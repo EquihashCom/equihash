@@ -1,0 +1,26 @@
+2027-01-02 UTC. Private NU8 and Bitcoin regtest. CPU solver, no ASIC.
+
+Fresh wallet test — tools/fork.py
+PASS Bitcoin Core 32.1 and EQ21 agree on all 103 blocks and 3 UTXOs at 27fe528ee6aa17b7206ad5ce73585f7cbcdbe4659b423d90db2657e10cdbf1e6
+PASS peer-synced Zebra template ready, PoW enabled
+PASS empty receiver downloaded and verified genesis through 102 before EQ21
+PASS H1 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H103 replayed EQ21 block 301e9e79641c511e5bf3174d488722578d030a1ad80ada4aaab798b58397a3e2
+PASS H1 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 206b851d, parent 2c5fc8cddd3b77765b1a2654ba430b1d964e2d1a9f32f5cebd5a5003e5eb2d74
+PASS H2 malformed solution below both targets rejected by stock Zebra and EQ21
+PASS H104 replayed EQ21 block 08771861ececbf8055409c36ce082f0a19425fad96910f0e77263976821426ef
+PASS H2 stock Zebra and template node accepted, peer synced, all readbacks byte-identical, nBits 207fffff, parent 3926a999feb19b6bb95faa7fecd2ea0c5d966e9854e97b34ee2b8977cde45d5b
+PASS both EQ21 nodes replayed identical histories, interval 25.011s
+PASS empty third peer synced both eras through H104 and restarted
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:0 -> H103 transparent
+PASS H1 0edcad68572bef862d27e685213fb9df4e64f6ced6928b5f8b7b5902c02fb6be:0 -> H102 c076ee1481f936278d3753bc19de83123456e5b3fe54a33174197e81dbde6f72:1 -> H103 shield
+PASS 29.9999 transparent, 19.9998 shielded, 19.9997 withdrawn, immature reward preserved
+PASS Core rejected EQ21 signature, accepted Bitcoin signature for same txid 97f6f236758f48f5736ec121092007293ba9064b3b134ee3f8415b5519bfd8a1
+
+Fresh jobs with saved payment actions — tools/test_continuous.py
+{"event": "dual_accept", "network": "private-NU8-BTC-regtest", "height": 103, "child": "eb15041fa5e75494f7a6057403e39c4e661eb943a442822a1e9f1610903895c6", "parent": "3d6ec55514b10e4ac906e0d0722cf758ce6b02566d65f35d0a8c34025b32c418", "shielded": 1999980000, "rewards": 208353333}
+{"event": "dual_accept", "network": "private-NU8-BTC-regtest", "height": 104, "child": "edfe4ccf555e5545e35994b9b38c29dde9227a52613e1850dca8dbf49d6e45d1", "parent": "2c9ead69ce794732e30094b1adfc20c4b9aff1d0fbe08e067c4f1c850b8664b7", "shielded": 0, "rewards": 416696666}
+{"event": "dual_accept", "network": "private-NU8-BTC-regtest", "height": 105, "child": "5d2a998d8f804d45efb38e41226982580f81ebafbac99134fbce261ab8410faf", "parent": "31f58e6cdded6da37acc138043c8527dbbf2d8d4fa944e6903ad0ca6544518e9", "shielded": 0, "rewards": 625030000}
+Ran 10 tests in 47.839s
+
+OK

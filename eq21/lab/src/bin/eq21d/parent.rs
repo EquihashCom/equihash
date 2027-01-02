@@ -35,7 +35,7 @@ pub(super) fn genesis() -> Id {
         .expect("the fixed testnet genesis hash has 32 bytes")
 }
 
-pub(super) fn mine(path: &Path, candidate: Id, height: u32, prev: Id) -> Result<Vec<u8>> {
+fn task(path: &Path, prev: Id) -> Result<(Job, Id, Id)> {
     let start = Instant::now();
     let file = loop {
         match File::open(path) {
@@ -62,5 +62,22 @@ pub(super) fn mine(path: &Path, candidate: Id, height: u32, prev: Id) -> Result<
         coinbase: hex::decode(task.coinbase)?,
         history: raw(&task.history)?,
     };
-    Ok(job.mine(candidate, height, raw(&task.txid)?, raw(&task.commitments)?)?)
+    Ok((job, raw(&task.txid)?, raw(&task.commitments)?))
+}
+
+pub(super) fn mine(path: &Path, candidate: Id, height: u32, prev: Id) -> Result<Vec<u8>> {
+    let (job, txid, commitments) = task(path, prev)?;
+    Ok(job.mine(candidate, height, txid, commitments)?)
+}
+
+pub(super) fn prepare(path: &Path, candidate: Id, height: u32, prev: Id) -> Result<Vec<u8>> {
+    let (job, txid, commitments) = task(path, prev)?;
+    let (input, coinbase) = job.prepare(candidate, height, txid, commitments)?;
+    let mut work = b"EQ21ZEC1".to_vec();
+    work.extend(job.history);
+    work.extend(input);
+    work.extend([0; 32 + 1347]);
+    work.push(1);
+    work.extend(coinbase);
+    Ok(work)
 }

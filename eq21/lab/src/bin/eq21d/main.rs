@@ -6,6 +6,9 @@ mod fork;
 mod handoff;
 mod parent;
 
+#[cfg(test)]
+static TEST_SOLVER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 use chain::{payment, Action, Block, State, MAX_FRAME, MAX_HEIGHT};
 use eq21_regtest::{Registry, FIXTURE};
 use snapshot_supply::TARGET_SECONDS;

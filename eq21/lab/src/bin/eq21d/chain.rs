@@ -451,6 +451,7 @@ mod tests {
 
     #[test]
     fn valid_work_does_not_authorize_invalid_payments() -> Result<()> {
+        let _guard = crate::TEST_SOLVER.lock().unwrap();
         let reg = Registry::load(FIXTURE)?;
         let initial = State::genesis(&reg);
         let shielded = initial.validate(&reg, &example(1))?;

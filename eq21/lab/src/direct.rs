@@ -1,11 +1,11 @@
-//! One-input EQ21 regtest spends of an inherited P2WPKH outpoint.
+//! One-input EQ21 regtest spends of inherited P2WPKH and compressed P2PKH outputs.
 //! The caller resolves the UTXO, enforces maturity and consumes it exactly
 //! once. Shield effects must come from a separately verified Ironwood bundle.
 use bitcoin::{
     absolute,
     consensus::serialize,
     ecdsa,
-    secp256k1::{ecdsa::Signature, Message, Secp256k1},
+    secp256k1::{ecdsa::Signature, Message, Secp256k1, SecretKey},
     transaction, CompressedPublicKey, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut,
     Witness,
 };
@@ -36,8 +36,8 @@ fn message(
     payment: Payment<'_>,
     fee: u64,
 ) -> Result<Message, String> {
-    if prev.is_null() || !coin.script_pubkey.is_p2wpkh() || coin.value.to_sat() > CAP {
-        return Err("expected a spendable P2WPKH input".into());
+    if prev.is_null() || coin.value.to_sat() > CAP {
+        return Err("invalid input outpoint or value".into());
     }
     let mut bytes = b"EQ21/regtest/direct-spend/v1\0".to_vec();
     bytes.extend(fork);
@@ -66,6 +66,22 @@ fn message(
     Ok(Message::from_digest(super::digest(&bytes)))
 }
 
+// Match the complete locking script before signing or verifying. The wire
+// carries only a compressed public key, even for legacy P2PKH.
+fn check_owner(coin: &TxOut, key: &CompressedPublicKey) -> Result<(), String> {
+    let expected = if coin.script_pubkey.is_p2wpkh() {
+        ScriptBuf::new_p2wpkh(&key.wpubkey_hash())
+    } else if coin.script_pubkey.is_p2pkh() {
+        ScriptBuf::new_p2pkh(&key.pubkey_hash())
+    } else {
+        return Err("unsupported inherited output script".into());
+    };
+    if expected != coin.script_pubkey {
+        return Err("wrong key for inherited output".into());
+    }
+    Ok(())
+}
+
 /// Only the public regtest vector can be signed by this lab helper.
 pub fn sign_example(
     fork: [u8; 32],
@@ -74,18 +90,28 @@ pub fn sign_example(
     payment: Payment<'_>,
     fee: u64,
 ) -> Result<Spend, String> {
-    let key = super::test_key(1);
-    let secp = Secp256k1::new();
-    let public = CompressedPublicKey::from_private_key(&secp, &key).map_err(|e| e.to_string())?;
-    if ScriptBuf::new_p2wpkh(&public.wpubkey_hash()) != coin.script_pubkey {
-        return Err("input is not owned by the public test key".into());
-    }
+    sign_with_key(fork, prev, coin, payment, fee, &super::test_key(1).inner)
+}
+
+/// Authorize a single EQ21 payment with a caller-owned disposable test key.
+/// The trusted UTXO and, for shielding, verified bundle effects come from the caller.
+pub fn sign_with_key(
+    fork: [u8; 32],
+    prev: OutPoint,
+    coin: &TxOut,
+    payment: Payment<'_>,
+    fee: u64,
+    key: &SecretKey,
+) -> Result<Spend, String> {
+    let secp = Secp256k1::signing_only();
+    let public = CompressedPublicKey(key.public_key(&secp));
+    check_owner(coin, &public)?;
     let msg = message(fork, prev, coin, payment, fee)?;
     Ok(Spend {
         txid: prev.txid.to_string(),
         vout: prev.vout,
         pubkey: hex::encode(public.to_bytes()),
-        sig: hex::encode(secp.sign_ecdsa(&msg, &key.inner).serialize_der()),
+        sig: hex::encode(secp.sign_ecdsa(&msg, key).serialize_der()),
     })
 }
 
@@ -126,17 +152,15 @@ impl Spend {
         payment: Payment<'_>,
         fee: u64,
     ) -> Result<(), String> {
-        let msg = message(fork, self.input()?, coin, payment, fee)?;
         let (key, sig) = self.witness()?;
-        if ScriptBuf::new_p2wpkh(&key.wpubkey_hash()) != coin.script_pubkey {
-            return Err("wrong key for inherited output".into());
-        }
+        check_owner(coin, &key)?;
+        let msg = message(fork, self.input()?, coin, payment, fee)?;
         Secp256k1::verification_only()
             .verify_ecdsa(&msg, &sig, &key.0)
             .map_err(|_| "invalid EQ21 spend signature".into())
     }
 
-    /// Negative control for Bitcoin Core testmempoolaccept. Keep the same
+    /// P2WPKH negative control for Bitcoin Core testmempoolaccept. Keep the same
     /// signature and add the Bitcoin SIGHASH_ALL marker without re-signing.
     pub fn bitcoin_probe(&self, output: TxOut) -> Result<String, String> {
         let (key, sig) = self.witness()?;
@@ -252,6 +276,94 @@ mod tests {
         other_coin.script_pubkey = ScriptBuf::from_bytes(script);
         assert!(spend.verify(FORK, &other_coin, payment, FEE).is_err());
         assert!(sign_example(FORK, prev, &other_coin, payment, FEE).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn authorize_real_shield_with_a_different_owner() -> Result<(), String> {
+        use eq21_ironwood::{check_shield, shield_to, Receiver};
+
+        let (prev, mut legacy, output) = fixture();
+        let key = test_key(42);
+        let public = key.public_key(&Secp256k1::new());
+        legacy.script_pubkey = ScriptBuf::new_p2pkh(&public.pubkey_hash());
+        let witness = TxOut {
+            value: legacy.value,
+            script_pubkey: ScriptBuf::new_p2wpkh(&public.wpubkey_hash().unwrap()),
+        };
+        let receiver = Receiver::generate()?;
+        let amount = output.value.to_sat();
+        let bundle = shield_to(&receiver.address(), amount)?;
+        let effects = check_shield(&bundle, amount)?.effects;
+        let payment = Payment::Shield { amount, effects };
+        for (coin, other) in [(&legacy, &witness), (&witness, &legacy)] {
+            assert!(sign_example(FORK, prev, coin, payment, FEE).is_err());
+            let spend = sign_with_key(FORK, prev, coin, payment, FEE, &key.inner)?;
+            spend.verify(FORK, coin, payment, FEE)?;
+            assert!(spend.verify(FORK, other, payment, FEE).is_err());
+            assert!(spend.verify([8; 32], coin, payment, FEE).is_err());
+            let mut changed = effects;
+            changed[0] ^= 1;
+            let altered = Payment::Shield {
+                amount,
+                effects: changed,
+            };
+            assert!(spend.verify(FORK, coin, altered, FEE).is_err());
+        }
+        let receipt = receiver.withdraw(&bundle, amount, FEE, output.script_pubkey.as_bytes())?;
+        assert_eq!(receipt.withdrawn, 80_000);
+        Ok(())
+    }
+
+    #[test]
+    fn reject_legacy_replay_and_unsupported_scripts() -> Result<(), String> {
+        let (prev, mut coin, output) = fixture();
+        let secp = Secp256k1::new();
+        let key = test_key(43);
+        let public = key.public_key(&secp);
+        coin.script_pubkey = ScriptBuf::new_p2pkh(&public.pubkey_hash());
+        let payment = Payment::Transparent(&output);
+        let spend = sign_with_key(FORK, prev, &coin, payment, FEE, &key.inner)?;
+        spend.verify(FORK, &coin, payment, FEE)?;
+
+        let bitcoin = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: prev,
+                ..Default::default()
+            }],
+            output: vec![output.clone()],
+        };
+        let msg = Message::from(
+            SighashCache::new(&bitcoin)
+                .legacy_signature_hash(0, &coin.script_pubkey, EcdsaSighashType::All.to_u32())
+                .unwrap(),
+        );
+        let (_, eq_sig) = spend.witness()?;
+        assert!(secp.verify_ecdsa(&msg, &eq_sig, &public.inner).is_err());
+        let bitcoin_sig = secp.sign_ecdsa(&msg, &key.inner);
+        secp.verify_ecdsa(&msg, &bitcoin_sig, &public.inner)
+            .unwrap();
+        let replay = Spend {
+            sig: hex::encode(bitcoin_sig.serialize_der()),
+            ..spend.clone()
+        };
+        assert!(replay.verify(FORK, &coin, payment, FEE).is_err());
+
+        let uncompressed = bitcoin::PublicKey::new_uncompressed(public.inner);
+        let mut trailing = coin.script_pubkey.clone();
+        trailing.push_opcode(bitcoin::opcodes::all::OP_NOP);
+        for script in [
+            ScriptBuf::new_p2pkh(&uncompressed.pubkey_hash()),
+            ScriptBuf::new_p2pk(&public),
+            coin.script_pubkey.to_p2sh(),
+            trailing,
+        ] {
+            coin.script_pubkey = script;
+            assert!(sign_with_key(FORK, prev, &coin, payment, FEE, &key.inner).is_err());
+            assert!(spend.verify(FORK, &coin, payment, FEE).is_err());
+        }
         Ok(())
     }
 
