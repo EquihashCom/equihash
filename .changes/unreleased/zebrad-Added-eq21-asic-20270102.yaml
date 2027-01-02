@@ -1,0 +1,4 @@
+project: zebrad
+kind: Added
+body: "Distribute two private EQ21 fork jobs to an external Equihash ASIC, verify the work with EQ21 and stock Zebra and replay the inherited spends on a second EQ21 node."
+time: 2027-01-02T11:29:00Z

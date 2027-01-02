@@ -8,6 +8,8 @@ This directory contains the experimental [eq21d](lab/src/bin/eq21d/main.rs) node
 
 Start with the [Bitcoin history fork](docs/history.md). Run `cargo test --release --locked --bin eq21d fork:: -- --test-threads=1` for the direct-spend replay. The separate archive tool indexes output provenance. The following commands run the broader test suite, including the older claim experiment.
 
+For an external Equihash miner, run the [two-block ASIC trial](docs/asic.md). Only the ASIC searches for solutions.
+
 ## Legacy regression suite
 
 From this directory, after installing the [prerequisites](docs/testing.md), run the following.
